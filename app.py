@@ -23,7 +23,7 @@ from manga_translator import config, models, storage, translation, library, pipe
 from manga_translator.geometry import reading_order, refine_bubble, safe_mask
 from manga_translator.cancellation import CancelToken, JobCancelled
 
-app = FastAPI(title='말풍선 공방', version='0.2.0')
+app = FastAPI(title='말풍선 공방', version='0.2.1')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -332,6 +332,7 @@ def paint_mask(session_id: str, region_id: str, stroke: Stroke):
             cv2.polylines(current, [points], False, value, stroke.radius * 2)
         if stroke.kind == 'ink':
             current[safe_mask(storage.mask(state, region), region['margin']) == 0] = 0
+            region['ink_manual'] = True
         Image.fromarray(current).save(storage.mask_path(state, region, stroke.kind))
         if stroke.kind == 'bubble':
             storage.refresh_ink(state, region)
@@ -351,6 +352,20 @@ def undo_mask(session_id: str, region_id: str):
             raise HTTPException(409, '되돌릴 마스크 수정이 없습니다.')
         state['revision'] += 1
         storage.save(state)
+        return storage.public(state)
+
+
+@app.post('/api/sessions/{session_id}/regions/{region_id}/rebuild-ink')
+def rebuild_ink(session_id: str, region_id: str):
+    with storage.STATE_LOCK:
+        assert_idle(session_id)
+        state = storage.load(session_id)
+        region = region_by_id(state, region_id)
+        storage.snapshot_edit(state, region, '글자 마스크 다시 계산')
+        storage.refresh_ink(state, region)
+        state['revision'] += 1
+        storage.save(state)
+        storage.render(state)
         return storage.public(state)
 
 

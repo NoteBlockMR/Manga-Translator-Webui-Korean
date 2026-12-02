@@ -3,7 +3,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from manga_translator.config import font_path
-from manga_translator.geometry import extract_ink, refine_bubble, safe_mask
+from manga_translator.geometry import extract_ink, refine_bubble, safe_mask, dark_background, has_bubble_interior
 from manga_translator.rendering import compose_region, wrap_text
 
 
@@ -60,3 +60,30 @@ def test_korean_words_are_kept_whole_when_each_word_fits():
     font = ImageFont.truetype(font_path(), 30)
     lines = wrap_text('오늘은 날씨가 정말 좋네요.', font, 135)
     assert lines == ['오늘은', '날씨가', '정말', '좋네요.']
+
+
+def test_negative_bubble_keeps_the_same_boundary_and_ink_geometry():
+    image, initial = bubble_fixture()
+    negative = 255-image
+    normal_mask, _ = refine_bubble(image, initial)
+    negative_mask, _ = refine_bubble(negative, initial)
+    assert np.array_equal(normal_mask, negative_mask)
+    assert has_bubble_interior(negative, negative_mask)
+    assert dark_background(negative, negative_mask)
+    assert np.array_equal(extract_ink(image, normal_mask), extract_ink(negative, negative_mask))
+
+
+def test_negative_bubble_renders_bright_translation_and_keeps_original_background():
+    image, initial = bubble_fixture()
+    negative = 255-image
+    untouched = negative.copy()
+    bubble, _ = refine_bubble(negative, initial)
+    ink = extract_ink(negative, bubble)
+    rendered, _ = compose_region(negative, bubble, ink, '밝은 글자를 유지해요.')
+    safe = safe_mask(bubble)
+    assert np.array_equal(negative, untouched)
+    assert np.array_equal(rendered[safe == 0], negative[safe == 0])
+    # Bright pixels drawn over formerly black background prove the new glyphs
+    # are bright rather than invisible dark text on a black balloon.
+    blank = (safe > 0) & (ink == 0) & np.all(negative < 16, axis=2)
+    assert np.count_nonzero(blank & np.all(rendered > 200, axis=2)) > 20

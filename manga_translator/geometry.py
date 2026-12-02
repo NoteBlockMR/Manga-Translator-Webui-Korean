@@ -10,12 +10,45 @@ def fill_holes(mask):
     return result
 
 
+def dark_background(rgb, mask):
+    """Infer polarity from the dominant protected interior, not its outline."""
+    interior = cv2.erode((mask > 0).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    if np.count_nonzero(interior) < 20:
+        interior = mask > 0
+    if not np.any(interior):
+        return False
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    return bool(np.median(gray[interior]) < 128)
+
+
+def normalized_gray(rgb, mask):
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    return 255-gray if dark_background(rgb, mask) else gray
+
+
+def text_color(rgb, bubble, ink):
+    """Sample the original high-contrast glyph cores, excluding expanded ink."""
+    inverted = dark_background(rgb, bubble)
+    gray = normalized_gray(rgb, bubble)
+    interior = safe_mask(bubble) > 0
+    fallback = (245, 245, 245) if inverted else (20, 22, 28)
+    if not np.any(interior):
+        return fallback
+    background = float(np.percentile(gray[interior], 70))
+    candidates = (ink > 0) & interior & (gray < background-40)
+    if np.count_nonzero(candidates) < 5:
+        return fallback
+    core = candidates & (gray <= np.percentile(gray[candidates], 40))
+    color = np.median(rgb[core], axis=0)
+    return tuple(int(channel) for channel in color)
+
+
 def refine_bubble(rgb, initial):
-    """Snap model edges to a closed light interior; reject leaking backgrounds."""
+    """Snap to a closed interior in either polarity; reject leaking backgrounds."""
     initial = (initial > 0).astype(np.uint8) * 255
     if not np.any(initial):
         return initial, False
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    gray = normalized_gray(rgb, initial)
     bright = gray[initial > 0]
     cutoff = max(130, min(225, int(np.percentile(bright, 65)) - 25))
     white = (gray >= cutoff).astype(np.uint8)
@@ -49,7 +82,7 @@ def has_bubble_interior(rgb, mask):
     area = np.count_nonzero(foreground)
     if area < 80:
         return False
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    gray = normalized_gray(rgb, mask)
     cutoff = max(150, min(225, int(np.percentile(gray[foreground], 85)) - 20))
     light = ((gray >= cutoff) & foreground).astype(np.uint8)
     if np.count_nonzero(light) < area * .55:
@@ -69,11 +102,11 @@ def has_bubble_interior(rgb, mask):
 
 
 def extract_ink(rgb, bubble, margin=3, expansion=1):
-    """Select dark ink in the protected interior, excluding attached outlines."""
+    """Select contrasting ink in either polarity, excluding attached outlines."""
     safe = safe_mask(bubble, margin)
     if np.count_nonzero(safe) < 20:
         return np.zeros_like(bubble)
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    gray = normalized_gray(rgb, bubble)
     ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
                                 cv2.THRESH_BINARY_INV, 35, 12)
     ink[safe == 0] = 0

@@ -111,6 +111,7 @@ function renderEditor() {
     <label for="translationText">한국어 번역</label><textarea id="translationText" lang="ko" rows="3" placeholder="번역을 실행하거나 직접 입력하세요.">${escapeHtml(r.translation)}</textarea>
     <div class="editor-actions"><button id="ocrRegion">OCR 다시 읽기</button><button id="translateRegion">이 대사 재번역</button></div>
     <div class="editor-actions"><button id="undoMask">되돌리기 (Ctrl+Z)</button></div>
+    <div class="editor-actions"><button id="rebuildInk" title="원본의 배경·글자 명암에 맞춰 마스크를 다시 계산합니다. 직접 칠한 마스크도 교체되며 Ctrl+Z로 복구할 수 있습니다.">글자 마스크 다시 계산</button></div>
     <div class="mask-options"><label>테두리 보호 (px)<input id="marginInput" type="number" min="1" max="16" value="${r.margin}"></label><label>글자 확장 (px)<input id="expansionInput" type="number" min="0" max="4" value="${r.expansion}"></label></div>
     <label>최대 글자 크기 (자동 맞춤)<input id="fontInput" type="number" min="10" max="80" value="${r.max_font}"></label>
     <label for="regionFont">이 말풍선 폰트</label><select id="regionFont"><option value="">페이지 폰트 사용</option>${fontItems.map(f=>`<option value="${escapeHtml(f.id)}" ${r.font_id===f.id?'selected':''}>${escapeHtml(f.name)}</option>`).join('')}</select>
@@ -123,6 +124,11 @@ function renderEditor() {
   $('ocrRegion').onclick=()=>guard(()=>startJob('ocr',{region_ids:[r.id]}));
   $('translateRegion').onclick=()=>guard(()=>startJob('translate',{region_ids:[r.id],only_missing:false}));
   $('undoMask').onclick=()=>guard(undoEdit);
+  $('rebuildInk').onclick=()=>guard(async()=>{
+    if(busy)return;await saveSelected();if(busy)return;setBusy(true);
+    try{await acceptState(await api(`/api/sessions/${state.id}/regions/${r.id}/rebuild-ink`,{method:'POST'}));await refreshPages();notify('원본의 배경·글자 명암에 맞춰 마스크와 번역 이미지를 갱신했습니다.',true);}
+    finally{setBusy(false);}
+  });
   $('deleteRegion').onclick=()=>guard(deleteSelected);
   updateControls();
 }

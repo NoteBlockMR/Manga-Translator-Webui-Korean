@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 
 from .config import DATA
-from .geometry import extract_ink, polygons, reading_order
+from .geometry import extract_ink, polygons, reading_order, dark_background
 from .rendering import compose_region
 from . import folder_workspace
 
@@ -85,6 +85,7 @@ def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False):
               'margin': 3, 'expansion': 1, 'max_font': 42, 'font_id': '', 'warning': ''}
     Image.fromarray(bubble).save(mask_path(state, region))
     ink = extract_ink(crop, bubble)
+    region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble) else 'dark_on_light'
     Image.fromarray(ink).save(mask_path(state, region, 'ink'))
     image.crop(bbox).save(mask_path(state, region, 'crop'))
     state['regions'].append(region)
@@ -93,8 +94,30 @@ def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False):
 
 def refresh_ink(state, region):
     crop = np.array(original(state).crop(region['bbox']))
-    ink = extract_ink(crop, mask(state, region), region['margin'], region['expansion'])
+    bubble = mask(state, region)
+    ink = extract_ink(crop, bubble, region['margin'], region['expansion'])
+    region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble) else 'dark_on_light'
+    region['ink_manual'] = False
     Image.fromarray(ink).save(mask_path(state, region, 'ink'))
+
+
+def ensure_ink_polarity(state, region):
+    """Repair legacy automatic negative masks while preserving painted masks."""
+    if region.get('ink_polarity') or region.get('ink_manual'):
+        return
+    history = directory(state['id']) / 'history' / region['id']
+    if any(history.glob('*.npz')):
+        return
+    crop = np.array(original(state).crop(region['bbox']))
+    if not dark_background(crop, mask(state, region)):
+        return
+    previous = mask_path(state, region, 'ink')
+    preserved = previous.with_name(previous.stem + '_legacy.png')
+    if not preserved.exists():
+        shutil.copyfile(previous, preserved)
+    refresh_ink(state, region)
+    state['revision'] += 1
+    save(state)
 
 
 def snapshot_edit(state, region=None, label='편집'):
@@ -155,12 +178,16 @@ def undo_masks(state, region):
 
 
 def ocr_crop(state, region):
+    ensure_ink_polarity(state, region)
     crop = np.array(original(state).crop(region['bbox']))
     ink = mask(state, region, 'ink')
     ys, xs = np.where(ink > 0)
     if len(xs) < 8:
         return None
-    crop[mask(state, region) == 0] = 255
+    bubble = mask(state, region)
+    if dark_background(crop, bubble):
+        crop = 255-crop
+    crop[bubble == 0] = 255
     padding = 5
     return Image.fromarray(crop).crop((max(0, int(xs.min())-padding), max(0, int(ys.min())-padding),
                                       min(crop.shape[1], int(xs.max())+padding+1),
@@ -173,6 +200,7 @@ def render(state):
         region['warning'] = ''
         if not region['enabled'] or not region['translation'].strip():
             continue
+        ensure_ink_polarity(state, region)
         x1, y1, x2, y2 = region['bbox']
         crop, warning = compose_region(output[y1:y2, x1:x2], mask(state, region),
                                        mask(state, region, 'ink'), region['translation'],

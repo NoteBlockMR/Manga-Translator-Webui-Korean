@@ -4,7 +4,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from .fonts import resolve_font
-from .geometry import safe_mask
+from .geometry import safe_mask, dark_background, text_color
 
 
 def largest_rectangle(mask):
@@ -73,15 +73,20 @@ def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id=''):
         return rgb.copy(), '번역문이 너무 길어 배치하지 못했습니다. 문장을 줄이거나 영역을 조정하세요.'
     font, lines, line_height, size = selected
     erase = ((ink > 0) & (safe > 0)).astype(np.uint8) * 255
-    cleaned = cv2.inpaint(rgb, erase, 3, cv2.INPAINT_TELEA) if np.any(erase) else rgb.copy()
+    inverted = dark_background(rgb, bubble)
+    working = 255-rgb if inverted else rgb
+    cleaned = cv2.inpaint(working, erase, 3, cv2.INPAINT_TELEA) if np.any(erase) else working.copy()
+    if inverted:
+        cleaned = 255-cleaned
     # Enforce bit-identical pixels outside selected ink after inpainting.
     cleaned[erase == 0] = rgb[erase == 0]
     layer = Image.new('RGBA', (rgb.shape[1], rgb.shape[0]))
     draw = ImageDraw.Draw(layer)
     top = y1 + (y2-y1-len(lines)*line_height) / 2
+    foreground = (*text_color(rgb, bubble, ink), 255)
     for index, line in enumerate(lines):
         left = x1 + (x2-x1-font.getlength(line)) / 2
-        draw.text((left, top + index*line_height), line, font=font, fill=(20, 22, 28, 255))
+        draw.text((left, top + index*line_height), line, font=font, fill=foreground)
     rgba = np.array(layer)
     alpha = rgba[:, :, 3].astype(np.float32) / 255
     alpha[safe == 0] = 0
