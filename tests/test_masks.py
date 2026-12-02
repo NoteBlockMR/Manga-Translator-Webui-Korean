@@ -1,0 +1,62 @@
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from manga_translator.config import font_path
+from manga_translator.geometry import extract_ink, refine_bubble, safe_mask
+from manga_translator.rendering import compose_region, wrap_text
+
+
+def bubble_fixture():
+    image = Image.new('RGB', (240, 320), '#a8bbc9')
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((20, 15, 220, 300), fill='white', outline='black', width=4)
+    draw.text((75, 120), 'AB\nCD', fill='black', font=ImageFont.truetype(font_path(), 24))
+    truth = np.zeros((320, 240), np.uint8)
+    cv2.ellipse(truth, (120, 157), (95, 136), 0, 0, 360, 255, -1)
+    return np.array(image), truth
+
+
+def test_refinement_snaps_to_interior_without_selecting_background():
+    image, initial = bubble_fixture()
+    refined, changed = refine_bubble(image, initial)
+    assert changed
+    assert refined[150, 120] == 255
+    assert not np.any(refined[:, :20])
+    assert not np.any(refined[:15])
+    assert np.count_nonzero(refined) / np.count_nonzero(initial) > .9
+
+
+def test_render_preserves_every_pixel_outside_protected_bubble():
+    image, initial = bubble_fixture()
+    bubble, _ = refine_bubble(image, initial)
+    ink = extract_ink(image, bubble)
+    assert np.count_nonzero(ink) > 100
+    output, warning = compose_region(image, bubble, ink, '안녕하세요.\n함께 가요!')
+    safe = safe_mask(bubble)
+    assert np.array_equal(output[safe == 0], image[safe == 0])
+    assert np.count_nonzero(output != image) > 100
+    # Outline is retained even near the curved top and sides.
+    outline = np.all(image == 0, axis=2) & (safe == 0)
+    assert np.array_equal(output[outline], image[outline])
+
+
+def test_empty_translation_and_unfittable_text_preserve_source():
+    image, mask = bubble_fixture()
+    ink = extract_ink(image, mask)
+    for text in ('', '아' * 20000):
+        result, warning = compose_region(image, mask, ink, text)
+        assert warning
+        assert np.array_equal(result, image)
+
+
+def test_ink_never_leaves_the_protected_interior():
+    image, bubble = bubble_fixture()
+    ink = extract_ink(image, bubble, margin=8, expansion=4)
+    assert not np.any(ink[safe_mask(bubble, 8) == 0])
+
+
+def test_korean_words_are_kept_whole_when_each_word_fits():
+    font = ImageFont.truetype(font_path(), 30)
+    lines = wrap_text('오늘은 날씨가 정말 좋네요.', font, 135)
+    assert lines == ['오늘은', '날씨가', '정말', '좋네요.']

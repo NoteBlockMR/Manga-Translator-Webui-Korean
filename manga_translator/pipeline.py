@@ -1,0 +1,68 @@
+"""One page is completely processed before the next page starts."""
+from . import models, storage, translation, fonts
+from .geometry import reading_order
+
+
+def process_page(session_id, request, progress, previous_context='', cancel_token=None):
+    if cancel_token:
+        cancel_token.check()
+    state = storage.load(session_id)
+    full = request.action == 'full'
+    if request.action in ('full', 'translate', 'render'):
+        font_id = getattr(request, 'font_id', '')
+        fonts.resolve_font(font_id)
+        if state.get('font_id', '') != font_id:
+            storage.snapshot_edit(state, label='페이지 폰트 변경')
+            state['font_id'] = font_id
+            state['revision'] += 1
+            storage.save(state)
+    if request.action == 'analyze' or (full and not state['regions'] and not state.get('analysis_complete')):
+        progress('말풍선 모델 준비 중', .03)
+        detected = models.detect(storage.original(state), request.confidence, request.size, request.detailed, progress)
+        if cancel_token:
+            cancel_token.check()
+        # Re-analysis can also be undone with Ctrl+Z.
+        storage.snapshot_edit(state, label='말풍선 분석')
+        state['regions'] = []
+        for candidate in detected:
+            storage.add_region(state, **candidate)
+        state['regions'] = reading_order(state['regions'])
+        state['analysis_complete'] = True
+        state['revision'] += 1
+        storage.save(state)
+    regions = [r for r in state['regions'] if r['enabled'] and
+               (request.region_ids is None or r['id'] in request.region_ids)]
+    if request.action in ('analyze', 'ocr') or full:
+        targets = [r for r in regions if not full or not r['source'].strip()]
+        if targets:
+            storage.snapshot_edit(state, label='일본어 OCR')
+        for index, region in enumerate(targets):
+            progress(f'일본어 OCR {index+1}/{len(targets)}', .42 + (.2 if full else .52)*index/max(len(targets), 1))
+            crop = storage.ocr_crop(state, region)
+            region['source'] = models.ocr(crop) if crop is not None else ''
+            region['warning'] = '' if crop is not None else '글자 픽셀이 거의 없습니다. 마스크를 확인하세요.'
+            state['revision'] += 1
+            storage.save(state)
+    if request.action == 'translate' or full:
+        if not request.model.strip():
+            raise ValueError('Ollama 번역 모델을 선택해 주세요.')
+        models.unload()
+        current = '\n'.join(f"{i+1}. {r['source']}" for i, r in enumerate(state['regions']) if r['enabled'])
+        context = (f'Character relationships and story notes:\n{getattr(request, "context_note", "")}\n\n'
+                   f'Previous page dialogue and translations:\n{previous_context[-3500:]}\n\n'
+                   f'Current page Japanese dialogue:\n{current}')
+        targets = [r for r in regions if r['source'].strip() and
+                   (not request.only_missing or not r['translation'].strip())]
+        if targets:
+            storage.snapshot_edit(state, label='한국어 번역')
+        for index, region in enumerate(targets):
+            progress(f'Ollama 한국어 번역 {index+1}/{len(targets)}',
+                     (.65 if full else .05) + (.25 if full else .8)*index/max(len(targets), 1))
+            region['translation'] = translation.translate(region['source'], request.model, context,
+                                                          request.glossary, request.style, getattr(request, 'tone', 'preserve'), cancel_token)
+            state['revision'] += 1
+            storage.save(state)
+    if request.action in ('translate', 'render', 'full'):
+        progress('원본 글자 제거와 한국어 조판', .95 if full else .9)
+        storage.render(state)
+    return state

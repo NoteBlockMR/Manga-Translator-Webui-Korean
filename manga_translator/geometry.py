@@ -1,0 +1,117 @@
+"""Pixel masks, conservative ink extraction, and page reading order."""
+import cv2
+import numpy as np
+
+
+def fill_holes(mask):
+    contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    result = np.zeros_like(mask, dtype=np.uint8)
+    cv2.drawContours(result, contours, -1, 255, cv2.FILLED)
+    return result
+
+
+def refine_bubble(rgb, initial):
+    """Snap model edges to a closed light interior; reject leaking backgrounds."""
+    initial = (initial > 0).astype(np.uint8) * 255
+    if not np.any(initial):
+        return initial, False
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    bright = gray[initial > 0]
+    cutoff = max(130, min(225, int(np.percentile(bright, 65)) - 25))
+    white = (gray >= cutoff).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(white, 8)
+    best, score = None, 0.0
+    initial_area = np.count_nonzero(initial)
+    for i in range(1, count):
+        x, y, w, h, area = stats[i]
+        if area < initial_area * .2 or area > initial_area * 1.8:
+            continue
+        if x == 0 or y == 0 or x + w >= white.shape[1] or y + h >= white.shape[0]:
+            continue
+        candidate = fill_holes((labels == i).astype(np.uint8) * 255)
+        intersection = np.count_nonzero((candidate > 0) & (initial > 0))
+        union = np.count_nonzero((candidate > 0) | (initial > 0))
+        iou = intersection / max(union, 1)
+        if iou > score:
+            best, score = candidate, iou
+    if best is not None and score >= .55:
+        return best, True
+    return initial, False
+
+
+def safe_mask(mask, margin=3):
+    return cv2.erode(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * margin + 1,) * 2))
+
+
+def has_bubble_interior(rgb, mask):
+    """Reject outlined lettering whose mask follows glyphs, not a balloon."""
+    foreground = mask > 0
+    area = np.count_nonzero(foreground)
+    if area < 80:
+        return False
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    cutoff = max(150, min(225, int(np.percentile(gray[foreground], 85)) - 20))
+    light = ((gray >= cutoff) & foreground).astype(np.uint8)
+    if np.count_nonzero(light) < area * .55:
+        return False
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(light, 8)
+    if count <= 1:
+        return False
+    largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    if stats[largest, cv2.CC_STAT_AREA] < area * .4:
+        return False
+    ys, xs = np.where(foreground)
+    short_side = min(xs.max()-xs.min()+1, ys.max()-ys.min()+1)
+    clearance = cv2.distanceTransform((labels == largest).astype(np.uint8), cv2.DIST_L2, 5)
+    # Thin white outlines around dark glyphs lack this broad blank interior.
+    required = max(1.5, short_side * .035)
+    return bool(clearance.max() >= max(2.2, required) and np.count_nonzero(clearance >= required) >= area * .12)
+
+
+def extract_ink(rgb, bubble, margin=3, expansion=1):
+    """Select dark ink in the protected interior, excluding attached outlines."""
+    safe = safe_mask(bubble, margin)
+    if np.count_nonzero(safe) < 20:
+        return np.zeros_like(bubble)
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                cv2.THRESH_BINARY_INV, 35, 12)
+    ink[safe == 0] = 0
+    # Components touching the protected boundary often belong to the outline.
+    edge = cv2.subtract(safe, cv2.erode(safe, np.ones((3, 3), np.uint8)))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
+    result = np.zeros_like(ink)
+    area = np.count_nonzero(safe)
+    for i in range(1, count):
+        pixels = labels == i
+        if stats[i, cv2.CC_STAT_AREA] < 2 or stats[i, cv2.CC_STAT_AREA] > area * .18:
+            continue
+        if np.any(edge[pixels]):
+            continue
+        result[pixels] = 255
+    if expansion:
+        result = cv2.dilate(result, np.ones((2 * expansion + 1,) * 2, np.uint8))
+    result[safe == 0] = 0
+    return result
+
+
+def polygons(mask, offset=(0, 0)):
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    return [(cv2.approxPolyDP(c, .6, True).reshape(-1, 2) + np.array(offset)).tolist()
+            for c in contours if cv2.contourArea(c) >= 5]
+
+
+def reading_order(regions):
+    """Rows top to bottom, bubbles right to left within a row."""
+    rows = []
+    for region in sorted(regions, key=lambda r: r['bbox'][1]):
+        x1, y1, x2, y2 = region['bbox']
+        row = next((row for row in rows if min(row['bottom'], y2) - max(row['top'], y1)
+                    > min(row['bottom'] - row['top'], y2 - y1) * .35), None)
+        if row is None:
+            rows.append({'top': y1, 'bottom': y2, 'items': [region]})
+        else:
+            row['items'].append(region)
+            row['top'] = min(row['top'], y1)
+            row['bottom'] = max(row['bottom'], y2)
+    return [r for row in rows for r in sorted(row['items'], key=lambda r: -r['bbox'][0])]

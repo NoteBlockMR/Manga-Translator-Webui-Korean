@@ -1,0 +1,90 @@
+import re
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from .fonts import resolve_font
+from .geometry import safe_mask
+
+
+def largest_rectangle(mask):
+    """Largest axis-aligned rectangle entirely inside an arbitrary pixel mask."""
+    heights = np.zeros(mask.shape[1], dtype=np.int32)
+    best_area, best = 0, None
+    for y, row in enumerate(mask > 0):
+        heights = np.where(row, heights + 1, 0)
+        stack = []
+        for x in range(len(heights) + 1):
+            h = int(heights[x]) if x < len(heights) else 0
+            start = x
+            while stack and stack[-1][1] > h:
+                left, height = stack.pop()
+                if (x - left) * height > best_area:
+                    best_area = (x - left) * height
+                    best = left, y - height + 1, x, y + 1
+                start = left
+            if not stack or stack[-1][1] < h:
+                stack.append((start, h))
+    return best
+
+
+def wrap_text(text, font, width):
+    lines = []
+    for paragraph in text.split('\n'):
+        line = ''
+        for word in re.findall(r'\S+', paragraph):
+            candidate = (line + ' ' + word).strip()
+            if font.getlength(candidate) <= width:
+                line = candidate
+                continue
+            if line:
+                lines.append(line)
+                line = ''
+            # Split only words that cannot fit on a line by themselves.
+            for char in word:
+                if line and font.getlength(line + char) > width:
+                    lines.append(line)
+                    line = ''
+                line += char
+        lines.append(line.rstrip())
+    return lines
+
+
+def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id=''):
+    """Erase only selected ink, then place complete text inside a safe rectangle."""
+    safe = safe_mask(bubble, margin)
+    rect = largest_rectangle(safe)
+    if not rect or not text.strip():
+        return rgb.copy(), '배치할 번역문이나 충분한 내부 공간이 없습니다.'
+    x1, y1, x2, y2 = rect
+    padding = max(2, round(min(x2-x1, y2-y1) * .04))
+    width, height = x2-x1-2*padding, y2-y1-2*padding
+    selected = None
+    path = resolve_font(font_id)
+    for size in range(int(max_font), 5, -1):
+        font = ImageFont.truetype(path, size)
+        lines = wrap_text(text, font, width)
+        ascent, descent = font.getmetrics()
+        line_height = ascent + descent + max(1, int(size * .12))
+        if len(lines) * line_height <= height and all(font.getlength(line) <= width for line in lines):
+            selected = font, lines, line_height, size
+            break
+    if selected is None:
+        return rgb.copy(), '번역문이 너무 길어 배치하지 못했습니다. 문장을 줄이거나 영역을 조정하세요.'
+    font, lines, line_height, size = selected
+    erase = ((ink > 0) & (safe > 0)).astype(np.uint8) * 255
+    cleaned = cv2.inpaint(rgb, erase, 3, cv2.INPAINT_TELEA) if np.any(erase) else rgb.copy()
+    # Enforce bit-identical pixels outside selected ink after inpainting.
+    cleaned[erase == 0] = rgb[erase == 0]
+    layer = Image.new('RGBA', (rgb.shape[1], rgb.shape[0]))
+    draw = ImageDraw.Draw(layer)
+    top = y1 + (y2-y1-len(lines)*line_height) / 2
+    for index, line in enumerate(lines):
+        left = x1 + (x2-x1-font.getlength(line)) / 2
+        draw.text((left, top + index*line_height), line, font=font, fill=(20, 22, 28, 255))
+    rgba = np.array(layer)
+    alpha = rgba[:, :, 3].astype(np.float32) / 255
+    alpha[safe == 0] = 0
+    output = np.round(cleaned * (1-alpha[:, :, None]) + rgba[:, :, :3] * alpha[:, :, None]).astype(np.uint8)
+    output[safe == 0] = rgb[safe == 0]
+    return output, ('글자가 작습니다. 번역문을 짧게 다듬으면 읽기 좋습니다.' if size < 11 else '')

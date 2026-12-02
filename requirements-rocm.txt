@@ -1,0 +1,5 @@
+--index-url https://stable.repo.amd.com/rocm/whl-next/
+# Legacy RX 9060 / gfx1200 requirements. Use setup.bat for other AMD targets.
+torch[device-gfx1200]==2.13.0+rocm10.1.0
+torchvision[device-gfx1200]==0.28.0+rocm10.1.0
+rocm==10.1.0

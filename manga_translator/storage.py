@@ -1,0 +1,227 @@
+import json
+import threading
+import time
+import uuid
+import zipfile
+import shutil
+import re
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image
+
+from .config import DATA
+from .geometry import extract_ink, polygons, reading_order
+from .rendering import compose_region
+from . import folder_workspace
+
+STATE_LOCK = threading.RLock()
+
+
+def directory(session_id):
+    try:
+        normalized = str(uuid.UUID(session_id))
+    except (ValueError, AttributeError):
+        raise FileNotFoundError('작업을 찾을 수 없습니다.')
+    path = DATA / normalized
+    if not path.is_dir():
+        raise FileNotFoundError('작업을 찾을 수 없습니다.')
+    return path
+
+
+def save(state):
+    path = directory(state['id']) / 'project.json'
+    temp = path.with_suffix('.tmp')
+    temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
+    temp.replace(path)
+
+
+def load(session_id):
+    with STATE_LOCK:
+        return json.loads((directory(session_id) / 'project.json').read_text(encoding='utf-8'))
+
+
+def create(image, filename):
+    session_id = str(uuid.uuid4())
+    path = DATA / session_id
+    path.mkdir()
+    (path / 'regions').mkdir()
+    image.save(path / 'original.png')
+    state = {'id': session_id, 'filename': Path(filename).name, 'width': image.width, 'height': image.height,
+             'regions': [], 'revision': 0, 'output_revision': -1}
+    save(state)
+    return state
+
+
+def original(state):
+    with Image.open(directory(state['id']) / 'original.png') as image:
+        return image.convert('RGB')
+
+
+def mask_path(state, region, kind='bubble'):
+    return directory(state['id']) / 'regions' / f"{region['id']}_{kind}.png"
+
+
+def mask(state, region, kind='bubble'):
+    with Image.open(mask_path(state, region, kind)) as image:
+        return np.array(image.convert('L'))
+
+
+def output_path(state):
+    path = directory(state['id'])
+    name = state.get('output_file', '')
+    if re.fullmatch(r'outputs/[0-9]+_[0-9a-f]{12}\.png', name) and (path / name).is_file():
+        return path / name
+    return path / 'translated.png'
+
+
+def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False):
+    image = original(state)
+    x1, y1, x2, y2 = bbox
+    crop = np.asarray(image)[y1:y2, x1:x2]
+    region = {'id': uuid.uuid4().hex[:12], 'bbox': bbox, 'confidence': confidence, 'refined': refined,
+              'manual': manual, 'source': '', 'translation': '', 'enabled': True,
+              'margin': 3, 'expansion': 1, 'max_font': 42, 'font_id': '', 'warning': ''}
+    Image.fromarray(bubble).save(mask_path(state, region))
+    ink = extract_ink(crop, bubble)
+    Image.fromarray(ink).save(mask_path(state, region, 'ink'))
+    image.crop(bbox).save(mask_path(state, region, 'crop'))
+    state['regions'].append(region)
+    return region
+
+
+def refresh_ink(state, region):
+    crop = np.array(original(state).crop(region['bbox']))
+    ink = extract_ink(crop, mask(state, region), region['margin'], region['expansion'])
+    Image.fromarray(ink).save(mask_path(state, region, 'ink'))
+
+
+def snapshot_edit(state, region=None, label='편집'):
+    """Store metadata and only masks which this edit can overwrite."""
+    history = directory(state['id']) / 'undo'
+    history.mkdir(exist_ok=True)
+    target = history / f'{time.time_ns()}.zip'
+    with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('project.json', json.dumps(state, ensure_ascii=False))
+        archive.writestr('label.txt', label)
+        if region is not None:
+            for kind in ('bubble', 'ink'):
+                path = mask_path(state, region, kind)
+                archive.write(path, path.name)
+    for old in sorted(history.glob('*.zip'))[:-20]:
+        old.unlink()
+
+
+def undo_edit(state):
+    history = directory(state['id']) / 'undo'
+    snapshots = sorted(history.glob('*.zip'))
+    if not snapshots:
+        return None
+    with zipfile.ZipFile(snapshots[-1]) as archive:
+        previous = json.loads(archive.read('project.json'))
+        label = archive.read('label.txt').decode('utf-8')
+        # Archives are generated locally, but still accept only mask basenames.
+        import re
+        for name in archive.namelist():
+            if re.fullmatch(r'[0-9a-f]{12}_(bubble|ink)\.png', name):
+                (directory(state['id']) / 'regions' / name).write_bytes(archive.read(name))
+    previous['revision'] = state['revision'] + 1
+    previous['output_revision'] = -1
+    save(previous)
+    snapshots[-1].unlink()
+    return previous, label
+
+
+def snapshot_masks(state, region):
+    history = directory(state['id']) / 'history' / region['id']
+    history.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(history / f'{time.time_ns()}.npz',
+                        bubble=mask(state, region), ink=mask(state, region, 'ink'))
+    for old in sorted(history.glob('*.npz'))[:-20]:
+        old.unlink()
+
+
+def undo_masks(state, region):
+    history = directory(state['id']) / 'history' / region['id']
+    snapshots = sorted(history.glob('*.npz'))
+    if not snapshots:
+        return False
+    with np.load(snapshots[-1], allow_pickle=False) as previous:
+        for kind in ('bubble', 'ink'):
+            Image.fromarray(previous[kind]).save(mask_path(state, region, kind))
+    snapshots[-1].unlink()
+    return True
+
+
+def ocr_crop(state, region):
+    crop = np.array(original(state).crop(region['bbox']))
+    ink = mask(state, region, 'ink')
+    ys, xs = np.where(ink > 0)
+    if len(xs) < 8:
+        return None
+    crop[mask(state, region) == 0] = 255
+    padding = 5
+    return Image.fromarray(crop).crop((max(0, int(xs.min())-padding), max(0, int(ys.min())-padding),
+                                      min(crop.shape[1], int(xs.max())+padding+1),
+                                      min(crop.shape[0], int(ys.max())+padding+1)))
+
+
+def render(state):
+    output = np.array(original(state))
+    for region in state['regions']:
+        region['warning'] = ''
+        if not region['enabled'] or not region['translation'].strip():
+            continue
+        x1, y1, x2, y2 = region['bbox']
+        crop, warning = compose_region(output[y1:y2, x1:x2], mask(state, region),
+                                       mask(state, region, 'ink'), region['translation'],
+                                       region['margin'], region['max_font'], region.get('font_id') or state.get('font_id', ''))
+        output[y1:y2, x1:x2] = crop
+        region['warning'] = warning
+    path = directory(state['id'])
+    backup = folder_workspace.backup_before_save(state, path)
+    if backup:
+        state['last_backup'] = backup
+    versions = path / 'outputs'
+    versions.mkdir(exist_ok=True)
+    filename = f"{state['revision']}_{uuid.uuid4().hex[:12]}.png"
+    temporary = versions / (filename + '.tmp')
+    Image.fromarray(output).save(temporary, format='PNG')
+    temporary.replace(versions / filename)
+    canonical = path / 'translated.tmp.png'
+    shutil.copyfile(versions / filename, canonical)
+    canonical.replace(path / 'translated.png')
+    state['output_file'] = f'outputs/{filename}'
+    folder_workspace.save_translation(state, path)
+    state['output_revision'] = state['revision']
+    save(state)
+    # Versioned browser images avoid replacing a file while a browser reads it.
+    # Only generated display-cache files are pruned; original/backup files remain.
+    older = sorted((file for file in versions.glob('*.png')
+                    if re.fullmatch(r'[0-9]+_[0-9a-f]{12}\.png', file.name)), key=lambda file: file.stat().st_mtime_ns)
+    for file in older[:-20]:
+        try:
+            file.unlink()
+        except OSError:
+            pass
+
+
+def public(state):
+    base = f"/files/{state['id']}"
+    result = dict(state)
+    result['undo_count'] = len(list((directory(state['id']) / 'undo').glob('*.zip')))
+    result['original_url'] = f'{base}/original.png'
+    rendered = output_path(state).relative_to(directory(state['id'])).as_posix()
+    result['output_url'] = f"{base}/{rendered}?v={state['output_revision']}" if state['output_revision'] >= 0 else None
+    result['regions'] = []
+    for i, region in enumerate(state['regions']):
+        item = dict(region)
+        x1, y1, *_ = region['bbox']
+        item.update({'number': i + 1, 'polygons': polygons(mask(state, region), (x1, y1)),
+                     'ink_pixels': int(np.count_nonzero(mask(state, region, 'ink'))),
+                     'crop_url': f"{base}/regions/{region['id']}_crop.png",
+                     'bubble_url': f"{base}/regions/{region['id']}_bubble.png?v={state['revision']}",
+                     'ink_url': f"{base}/regions/{region['id']}_ink.png?v={state['revision']}"})
+        result['regions'].append(item)
+    return result

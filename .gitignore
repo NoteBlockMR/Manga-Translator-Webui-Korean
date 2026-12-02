@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+models/
+data/
+.pytest_cache/
+*.log
+results/
+artifacts/
+mangalist/
+fonts/
+dist/
+runtime.json

@@ -1,0 +1,3 @@
+# Keep Windows launchers byte-for-byte, including CRLF line endings.
+*.bat -text
+*.png binary

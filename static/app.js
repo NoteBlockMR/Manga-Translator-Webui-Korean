@@ -1,0 +1,419 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+let state = null, selectedId = null, view = 'bubble', tool = 'select', busy = false;
+let originalImage = null, outputImage = null, maskImage = null, zoom = null;
+let gesture = null, dirty = false, activeJob = null, pageItems = [], renderingToken = 0;
+let activeFolder = localStorage.getItem('manga.folderScope') || '';
+const pageCollator = new Intl.Collator('ja', {numeric:true,sensitivity:'base'});
+let fontItems=[];
+let autoSaveTimer=null,autoSavePromise=null,editorVersion=0,textComposing=false;
+let cancelRequested=false;
+
+function escapeHtml(text) { return String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+async function api(path, options = {}) {
+  if (options.body && !(options.body instanceof FormData)) {
+    options.headers = {'Content-Type':'application/json', ...options.headers};
+    options.body = JSON.stringify(options.body);
+  }
+  const response = await fetch(path, options);
+  if (!response.ok) {
+    let error; try { error = await response.json(); } catch { error = {}; }
+    if(response.status===404&&/^\/api\/(folders|fonts|batch)(\/|$)/.test(path))throw new Error('서버가 이전 버전으로 실행 중일 수 있습니다. 기존 서버 창에서 Ctrl+C로 종료하고 start.bat을 다시 실행한 뒤 Ctrl+F5로 새로고침하세요.');
+    throw new Error(typeof error.detail === 'string' ? error.detail : `요청을 처리하지 못했습니다 (${response.status}).`);
+  }
+  return response.json();
+}
+function notify(message, success = false) {
+  $('message').textContent = message; $('message').hidden = !message;
+  $('message').classList.toggle('success', success);
+}
+function selected() { return state?.regions.find(r => r.id === selectedId); }
+function setBusy(value) { busy = value; updateControls(); }
+function updateControls() {
+  const hasRegions = !!state?.regions.length;
+  $('analyzeButton').disabled = !state || busy;
+  $('translateButton').disabled = !hasRegions || busy || !$('modelSelect').value;
+  $('renderButton').disabled = !hasRegions || busy;
+  const fontPending=!!state&&$('fontSelect').value!==(state.font_id||'');
+  $('oneClickButton').disabled = !state || busy || !$('modelSelect').value;
+  $('batchTranslateButton').disabled = !pageItems.length || busy || !$('modelSelect').value;
+  $('downloadAllButton').disabled = busy || dirty || !pageItems.some(p=>p.output_current);
+  $('undoEditButton').disabled = busy || !state || (!dirty && !state.undo_count);
+  $('deleteSelectedButton').disabled = busy || !selected();
+  for(const id of ['folderPath','folderRecursive','addFolderButton','showAllPages']) $(id).disabled=busy;
+  $('downloadButton').disabled = !state?.output_url || busy || dirty || fontPending || state.output_revision !== state.revision;
+  $('exportButton').disabled = !state || busy || dirty;
+  $('manualFolderButton').disabled=busy;
+  $('fileInput').disabled = busy; $('demoButton').disabled = busy;
+  $('modelSelect').disabled = busy;
+  for(const id of ['fontSelect','fontFile','folderButton']) $(id).disabled=busy;
+  for(const id of ['toneSelect','contextNotes','retranslateExisting','detectSize','confidence','detailed','glossary','styleInput']) $(id).disabled=busy;
+  document.querySelectorAll('#regionEditor button,#regionEditor input,#regionEditor textarea,#regionEditor select').forEach(el => el.disabled = busy);
+  $('staleLabel').textContent = state?.output_url && (dirty || fontPending || state.output_revision !== state.revision) ? '수정한 내용을 미리보기에 반영해 주세요' : '';
+  $('canvas').style.cursor = tool === 'select' ? 'default' : tool === 'rectangle' ? 'crosshair' : 'cell';
+  $('cancelJobButton').hidden=!activeJob;
+  $('cancelJobButton').disabled=cancelRequested;
+  $('cancelJobButton').textContent=cancelRequested?'취소 요청 중…':'번역 취소';
+}
+function loadImage(url) { return new Promise((resolve, reject) => {const image = new Image(); image.onload=()=>resolve(image);image.onerror=()=>reject(new Error('이미지를 불러오지 못했습니다.'));image.src=url;}); }
+async function refreshPages() {
+  const all = await api('/api/sessions');
+  pageItems = all.filter(p=>!activeFolder||p.folder_root===activeFolder)
+    .sort((a,b)=>pageCollator.compare(a.source_relative_path||a.filename,b.source_relative_path||b.filename));
+  $('pageCount').textContent = pageItems.length;
+  $('folderScope').textContent=activeFolder?`현재 폴더: ${activeFolder} · ${pageItems.length}페이지`:'전체 작업 · 파일명 숫자 순서';
+  $('pageList').innerHTML = pageItems.map(p => `<button class="page-item ${p.id===state?.id?'active':''}" data-session="${p.id}" title="${escapeHtml(p.source_relative_path||p.filename)}"><img loading="lazy" src="/files/${p.id}/original.png" alt=""><div><strong>${escapeHtml(p.filename)}</strong><small>${p.width} × ${p.height}${p.output_current?' · 완료':''}</small></div></button>`).join('');
+  $('pageList').querySelectorAll('button').forEach(button => button.onclick = () => guard(()=>navigateSession(button.dataset.session)));
+  updateControls();
+}
+async function openSession(id) {
+  await acceptState(await api(`/api/sessions/${id}`), true);
+  await refreshPages(); localStorage.setItem('manga.session', id);
+}
+async function navigateSession(id){
+  if(busy)return;
+  await saveSelected();
+  if(busy)return;
+  setBusy(true);
+  try{await openSession(id);}finally{setBusy(false);}
+}
+async function acceptState(next, reset = false, options = {}) {
+  const previous = state;
+  state = next;
+  if (reset || !state.regions.some(r => r.id===selectedId)) selectedId = next.selected_id || next.regions[0]?.id || null;
+  if (next.selected_id) selectedId = next.selected_id;
+  if(!options.keepEditor)dirty = false;
+  $('pageTitle').textContent = state.filename;
+  $('dimensions').textContent = `${state.width} × ${state.height} px`;
+  $('empty').hidden = true; canvas.hidden = false;
+  if (previous?.id !== next.id || !originalImage) { originalImage = await loadImage(next.original_url); outputImage = null; zoom = null; }
+  if (next.output_url && (previous?.output_url !== next.output_url || !outputImage)) outputImage = await loadImage(next.output_url);
+  if(!next.output_url){outputImage=null;if(view==='output'){view='bubble';setActiveView();}}
+  $('folderStorageInfo').hidden=!state.folder_workspace;
+  $('folderStoragePath').textContent=state.folder_workspace||'';
+  renderRegionList(); if(!options.keepEditor)renderEditor(); await refreshMask(); updateControls(); draw();
+}
+function renderRegionList() {
+  $('regionCount').textContent = state?.regions.length || 0;
+  $('regionList').innerHTML = state?.regions.length ? state.regions.map(r => `<button class="region-chip ${r.id===selectedId?'active':''} ${r.enabled?'':'off'}" data-id="${r.id}" title="${escapeHtml(r.source||'원문 없음')}">${r.number}${r.translation?' ✓':''}</button>`).join('') : '<p class="placeholder">자동 분석하거나 영역을 직접 추가하세요.</p>';
+  $('regionList').querySelectorAll('button').forEach(b => b.onclick=()=>guard(()=>choose(b.dataset.id)));
+}
+async function choose(id) { if(busy) return; await saveSelected();if(busy||!state?.regions.some(r=>r.id===id))return;selectedId=id;renderRegionList();renderEditor();await refreshMask();draw(); }
+function renderEditor() {
+  const r=selected();
+  if(!r) { $('regionEditor').innerHTML='<p class="placeholder">말풍선을 선택하면 원문과 번역문을<br>확인하고 다듬을 수 있습니다.</p>';return; }
+  $('regionEditor').innerHTML=`<div class="editor-title"><span>말풍선 ${r.number}</span><button id="deleteRegion">영역 삭제</button></div>
+    <p class="region-meta">${r.manual?'직접 추가':`감지 신뢰도 ${Math.round(r.confidence*100)}%`} · ${r.refined?'경계 보정됨':'마스크 확인 권장'} · 글자 ${r.ink_pixels.toLocaleString()}px</p>
+    <img class="crop-preview" src="${r.crop_url}" alt="선택한 말풍선 원본">
+    <label class="check"><input id="regionEnabled" type="checkbox" ${r.enabled?'checked':''}> 이 말풍선 번역에 포함</label>
+    <label for="sourceText">일본어 원문</label><textarea id="sourceText" lang="ja" rows="3" spellcheck="false">${escapeHtml(r.source)}</textarea>
+    <label for="translationText">한국어 번역</label><textarea id="translationText" lang="ko" rows="3" placeholder="번역을 실행하거나 직접 입력하세요.">${escapeHtml(r.translation)}</textarea>
+    <div class="editor-actions"><button id="ocrRegion">OCR 다시 읽기</button><button id="translateRegion">이 대사 재번역</button></div>
+    <div class="editor-actions"><button id="undoMask">되돌리기 (Ctrl+Z)</button></div>
+    <div class="mask-options"><label>테두리 보호 (px)<input id="marginInput" type="number" min="1" max="16" value="${r.margin}"></label><label>글자 확장 (px)<input id="expansionInput" type="number" min="0" max="4" value="${r.expansion}"></label></div>
+    <label>최대 글자 크기 (자동 맞춤)<input id="fontInput" type="number" min="10" max="80" value="${r.max_font}"></label>
+    <label for="regionFont">이 말풍선 폰트</label><select id="regionFont"><option value="">페이지 폰트 사용</option>${fontItems.map(f=>`<option value="${escapeHtml(f.id)}" ${r.font_id===f.id?'selected':''}>${escapeHtml(f.name)}</option>`).join('')}</select>
+    <p id="regionWarning" class="warning" ${r.warning?'':'hidden'}>${escapeHtml(r.warning||'')}</p>
+    <button id="saveRegion" class="editor-save">수정 저장</button>`;
+  $('regionEditor').querySelectorAll('input,textarea,select').forEach(el=>el.addEventListener('input',()=>{editorVersion++;dirty=true;$('saveRegion').textContent='수정 저장 · 저장하지 않은 변경';updateControls();if(el.id==='translationText'||el.id==='regionFont')scheduleAutoSave();}));
+  $('translationText').addEventListener('compositionstart',()=>{textComposing=true;clearTimeout(autoSaveTimer);});
+  $('translationText').addEventListener('compositionend',()=>{textComposing=false;scheduleAutoSave();});
+  $('saveRegion').onclick=()=>guard(async()=>{await saveSelected();notify('대사와 번역 이미지를 저장했습니다.',true);});
+  $('ocrRegion').onclick=()=>guard(()=>startJob('ocr',{region_ids:[r.id]}));
+  $('translateRegion').onclick=()=>guard(()=>startJob('translate',{region_ids:[r.id],only_missing:false}));
+  $('undoMask').onclick=()=>guard(undoEdit);
+  $('deleteRegion').onclick=()=>guard(deleteSelected);
+  updateControls();
+}
+async function saveSelected() {
+  clearTimeout(autoSaveTimer);
+  if(autoSavePromise)await autoSavePromise;
+  while(dirty&&selected()&&$('sourceText')){
+    if(busy)throw new Error('다른 작업이 진행 중입니다. 입력한 내용은 유지됩니다. 완료 후 다시 저장하세요.');
+    clearTimeout(autoSaveTimer);await runAutoSave();
+  }
+}
+function editorValues(){
+  return {source:$('sourceText').value,translation:$('translationText').value,enabled:$('regionEnabled').checked,
+    margin:Number($('marginInput').value),expansion:Number($('expansionInput').value),max_font:Number($('fontInput').value),font_id:$('regionFont').value};
+}
+function scheduleAutoSave(){
+  clearTimeout(autoSaveTimer);if(textComposing)return;autoSaveTimer=setTimeout(()=>guard(runAutoSave),1000);
+}
+async function runAutoSave(){
+  if(autoSavePromise)return autoSavePromise;
+  if(busy||!dirty||!selected()||!$('sourceText'))return;
+  const sid=state.id,rid=selectedId,version=editorVersion,values=editorValues();
+  $('saveRegion').textContent='이미지에 반영 중…';
+  const operation=(async()=>{
+    const next=await api(`/api/sessions/${sid}/regions/${rid}?render=true&page_font=${encodeURIComponent($('fontSelect').value)}`,{method:'PATCH',body:values});
+    if(state?.id!==sid||selectedId!==rid)return;
+    dirty=editorVersion!==version;
+    if(next.output_url){view='output';setActiveView();}
+    await acceptState(next,false,{keepEditor:true});
+    const warning=selected()?.warning||'';
+    if($('regionWarning')){$('regionWarning').textContent=warning;$('regionWarning').hidden=!warning;}
+    $('saveRegion').textContent=dirty?'수정 저장 · 저장하지 않은 변경':'저장됨 · 이미지 반영 완료';
+    await refreshPages();
+    if(dirty)scheduleAutoSave();
+  })();
+  autoSavePromise=operation.finally(()=>{autoSavePromise=null;});
+  try{await autoSavePromise;}catch(error){if($('saveRegion'))$('saveRegion').textContent='저장 실패 · 다시 저장';throw error;}
+}
+async function refreshMask() {
+  const r=selected(),token=++renderingToken;
+  maskImage=null;
+  if(r && view==='ink') {
+    const img=await loadImage(r.ink_url);if(token!==renderingToken)return;
+    const off=document.createElement('canvas');off.width=img.width;off.height=img.height;
+    const c=off.getContext('2d');c.drawImage(img,0,0);const pixels=c.getImageData(0,0,off.width,off.height);
+    for(let i=0;i<pixels.data.length;i+=4){const alpha=pixels.data[i];pixels.data[i]=235;pixels.data[i+1]=67;pixels.data[i+2]=145;pixels.data[i+3]=alpha?190:0;}
+    c.putImageData(pixels,0,0);maskImage=off;
+  }
+}
+function scale() { if(!state)return 1;return zoom||Math.min(1,Math.max(150,$('canvasScroll').clientWidth-48)/state.width); }
+function draw() {
+  if(!state || !originalImage)return;
+  const s=scale();canvas.width=state.width;canvas.height=state.height;
+  canvas.style.width=`${Math.round(state.width*s)}px`;canvas.style.height=`${Math.round(state.height*s)}px`;
+  $('zoomLabel').textContent=`${Math.round(s*100)}%`;
+  ctx.drawImage(view==='output'&&outputImage?outputImage:originalImage,0,0);
+  if(view==='bubble'||view==='ink') {
+    for(const r of state.regions) {
+      const active=r.id===selectedId;ctx.beginPath();
+      for(const polygon of r.polygons){polygon.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}
+      ctx.fillStyle=r.enabled?(active?'rgba(91,114,233,.23)':'rgba(91,114,233,.11)'):'rgba(130,137,150,.10)';
+      if(view==='bubble')ctx.fill();
+      ctx.strokeStyle=active?'#425ce1':'#8898db';ctx.lineWidth=(active?2:1)/s;ctx.stroke();
+      const [x1,y1]=r.bbox;const fs=Math.max(13,13/s);ctx.font=`bold ${fs}px sans-serif`;ctx.fillStyle=active?'#4f61d6':'#8994be';
+      ctx.fillRect(x1,y1,fs*1.65,fs*1.65);ctx.fillStyle='white';ctx.fillText(r.number,x1+fs*.35,y1+fs*1.18);
+    }
+    const r=selected();if(r&&maskImage&&view==='ink')ctx.drawImage(maskImage,r.bbox[0],r.bbox[1]);
+  }
+  if(gesture) {
+    if(tool==='rectangle'){ctx.strokeStyle='#d25b9a';ctx.lineWidth=2/s;ctx.setLineDash([5/s,4/s]);ctx.strokeRect(gesture.start[0],gesture.start[1],gesture.last[0]-gesture.start[0],gesture.last[1]-gesture.start[1]);ctx.setLineDash([]);}
+    else if(tool==='paint'||tool==='erase'){ctx.strokeStyle=tool==='erase'?'rgba(250,80,80,.65)':'rgba(91,114,233,.65)';ctx.lineWidth=Number($('brushSize').value)*2;ctx.lineCap='round';ctx.beginPath();gesture.points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();}
+  }
+  $('viewerHint').textContent= tool==='rectangle'?'말풍선 전체가 들어오도록 드래그하세요. 흰 내부 경계를 자동 보정합니다.':tool==='paint'||tool==='erase'?`${view==='ink'?'지울 글자':'말풍선'} 마스크 수정 · 선택 영역 범위 안에서 적용됩니다.`:view==='output'?'번역 결과 · 대사를 다듬은 뒤 미리보기를 갱신하세요.':'말풍선을 클릭해 선택하세요. 브러시로 미세하게 수정할 수 있습니다.';
+}
+function point(event) {const rect=canvas.getBoundingClientRect();return [Math.round((event.clientX-rect.left)*state.width/rect.width),Math.round((event.clientY-rect.top)*state.height/rect.height)];}
+function pointInPolygon([x,y],polygon) {
+  let inside=false;
+  for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){
+    const [xi,yi]=polygon[i],[xj,yj]=polygon[j];
+    if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)inside=!inside;
+  }
+  return inside;
+}
+function hitRegion(p) {
+  if(!state)return null;
+  const padding=5/scale(),labelSize=Math.max(13,13/scale())*1.65;
+  const candidates=state.regions.map(r=>{
+    const [x1,y1,x2,y2]=r.bbox;
+    const label=p[0]>=x1&&p[0]<=x1+labelSize&&p[1]>=y1&&p[1]<=y1+labelSize;
+    const inside=r.polygons.some(poly=>pointInPolygon(p,poly));
+    const box=p[0]>=x1-padding&&p[0]<=x2+padding&&p[1]>=y1-padding&&p[1]<=y2+padding;
+    return {region:r,rank:label?0:inside?1:box?2:3,area:(x2-x1)*(y2-y1)};
+  }).filter(hit=>hit.rank<3).sort((a,b)=>a.rank-b.rank||a.area-b.area);
+  return candidates[0]?.region||null;
+}
+function selectTool(next) {
+  tool=next;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===next));
+  updateControls();draw();
+}
+canvas.addEventListener('pointerdown',async event=>{
+  if(busy||!state)return;
+  if(event.button!==0)return;
+  canvas.focus({preventScroll:true});
+  const hit=hitRegion(point(event));
+  if(tool==='select') {if(hit)guard(()=>choose(hit.id));else notify('감지된 영역이 없습니다. 영역 추가로 직접 지정할 수 있습니다.');return;}
+  if((tool==='paint'||tool==='erase')&&hit&&hit.id!==selectedId){guard(()=>choose(hit.id));return;}
+  if((tool==='paint'||tool==='erase')&&!selected()){notify('수정할 말풍선을 먼저 선택하세요.');return;}
+  if(view==='output'||view==='original'){view='bubble';setActiveView();await refreshMask();}
+  canvas.setPointerCapture(event.pointerId);const p=point(event);gesture={start:p,last:p,points:[p]};draw();
+});
+canvas.addEventListener('pointermove',event=>{if(!gesture)return;const p=point(event);gesture.last=p;if(gesture.points.length<2000)gesture.points.push(p);draw();});
+canvas.addEventListener('pointercancel',()=>{gesture=null;draw();});
+canvas.addEventListener('pointerup',event=>{
+  if(!gesture)return;const g=gesture;gesture=null;g.last=point(event);
+  guard(async()=>{await saveSelected();setBusy(true);try{
+    if(tool==='rectangle')await acceptState(await api(`/api/sessions/${state.id}/regions`,{method:'POST',body:{bbox:[...g.start,...g.last]}}));
+    else await acceptState(await api(`/api/sessions/${state.id}/regions/${selectedId}/mask`,{method:'POST',body:{kind:view==='ink'?'ink':'bubble',erase:tool==='erase',radius:Number($('brushSize').value),points:g.points}}));
+  }finally{setBusy(false);draw();}});
+});
+function setActiveView(){document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));}
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>guard(async()=>{if(b.dataset.view==='output'&&!outputImage){notify('번역을 실행하거나 번역문을 입력한 뒤 미리보기를 갱신하세요.');return;}view=b.dataset.view;setActiveView();await refreshMask();draw();}));
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{if(busy)return;selectTool(b.dataset.tool);canvas.focus({preventScroll:true});});
+$('brushSize').oninput=()=>{$('brushLabel').textContent=`${$('brushSize').value}px`;};
+$('zoomIn').onclick=()=>{zoom=Math.min(4,scale()*1.25);draw();};$('zoomOut').onclick=()=>{zoom=Math.max(.1,scale()/1.25);draw();};$('zoomFit').onclick=()=>{zoom=null;draw();};window.addEventListener('resize',draw);
+async function startJob(action, extra={}) {
+  if(busy||!state)return;
+  await saveSelected();if(busy)return;notify('');setBusy(true);
+  try {
+    const job=await api(`/api/sessions/${state.id}/jobs`,{method:'POST',body:{action,model:$('modelSelect').value,
+      confidence:Number($('confidence').value),size:Number($('detectSize').value),detailed:$('detailed').checked,
+      glossary:$('glossary').value,style:$('styleInput').value,font_id:$('fontSelect').value,
+      tone:$('toneSelect').value,context_note:$('contextNotes').value,only_missing:!$('retranslateExisting').checked,...extra}});
+    activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
+  }catch(e){setBusy(false);throw e;}
+}
+async function pollJob(id) {
+  activeJob=id;cancelRequested=false;$('progressPanel').hidden=false;setBusy(true);
+  try {
+    for(;;){
+      const job=await api(`/api/jobs/${id}`);$('progressText').textContent=job.message;$('progressPercent').textContent=`${Math.round(job.progress*100)}%`;$('progressBar').value=job.progress;
+      if(job.status==='cancelling'){cancelRequested=true;updateControls();}
+      if(job.status==='done'||job.status==='error'||job.status==='cancelled'){
+        if(job.kind==='batch'){
+          await acceptState(await api(`/api/sessions/${job.current_session_id||job.session_id}`),true);
+          localStorage.setItem('manga.session',state.id);
+        }else if(state?.id===job.session_id)await acceptState(await api(`/api/sessions/${job.session_id}`));
+        await refreshPages();
+        localStorage.removeItem('manga.job');activeJob=null;cancelRequested=false;
+        if(job.status==='error')throw new Error(job.message+(job.errors?.length?'\n'+job.errors.slice(0,5).map(e=>`${pageItems.find(p=>p.id===e.session_id)?.filename||e.session_id}: ${e.error}`).join('\n'):''));
+        notify(job.status==='cancelled'||job.kind==='batch'?job.message:state.regions.length?'작업을 완료했습니다. 말풍선과 대사를 확인해 주세요.':'감지된 말풍선이 없습니다. 신뢰도를 낮춰 다시 분석하거나 영역을 직접 추가하세요.',job.status!=='cancelled');
+        break;
+      }
+      await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+  }finally{setBusy(false);$('progressPanel').hidden=true;draw();}
+}
+$('analyzeButton').onclick=()=>{if(state?.regions.length)$('confirmDialog').showModal();else guard(()=>startJob('analyze'));};
+$('cancelReanalyze').onclick=()=>$('confirmDialog').close();$('confirmReanalyze').onclick=()=>{$('confirmDialog').close();guard(()=>startJob('analyze'));};
+$('translateButton').onclick=()=>guard(()=>startJob('translate'));$('renderButton').onclick=()=>guard(()=>startJob('render'));
+$('downloadButton').onclick=()=>{window.location.href=`/api/sessions/${state.id}/download`;};$('exportButton').onclick=()=>{window.location.href=`/api/sessions/${state.id}/export`;};
+async function addFiles(files) {
+  if(busy)return;await saveSelected();if(busy)return;setBusy(true);notify('');
+  try{clearFolderScope();for(const file of files){const form=new FormData();form.append('file',file);await acceptState(await api('/api/upload',{method:'POST',body:form}),true);localStorage.setItem('manga.session',state.id);}await refreshPages();}
+  finally{setBusy(false);$('fileInput').value='';}
+}
+$('fileInput').onchange=()=>guard(()=>addFiles([...$('fileInput').files]));
+document.querySelector('.upload').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('fileInput').click();}});
+$('demoButton').onclick=()=>guard(async()=>{if(busy)return;await saveSelected();if(busy)return;setBusy(true);try{clearFolderScope();await acceptState(await api('/api/demo',{method:'POST'}),true);await refreshPages();localStorage.setItem('manga.session',state.id);}finally{setBusy(false);}});
+$('dropZone').addEventListener('dragover',e=>{e.preventDefault();$('dropZone').classList.add('dragging');});$('dropZone').addEventListener('dragleave',()=>$('dropZone').classList.remove('dragging'));
+$('dropZone').addEventListener('drop',e=>{e.preventDefault();$('dropZone').classList.remove('dragging');guard(()=>addFiles([...e.dataTransfer.files]));});
+async function refreshStatus() {
+  const status=await api('/api/status');$('runtime').textContent=status.gpu;
+  const ollama=status.ollama,previous=localStorage.getItem('manga.model')||$('modelSelect').value;
+  $('modelSelect').innerHTML=ollama.models.length?ollama.models.map(model=>`<option value="${escapeHtml(model)}">${escapeHtml(model.split('/').at(-1).replace(':',' · '))}</option>`).join(''):'<option value="">사용할 모델이 없습니다</option>';
+  $('modelSelect').value=ollama.models.includes(previous)?previous:ollama.preferred;
+  $('ollamaNote').textContent=ollama.connected?`${ollama.models.length}개 모델 연결됨 · 번역 시 이미지 모델의 VRAM을 해제합니다.`:ollama.error;
+  updateControls();
+}
+$('refreshModels').onclick=()=>guard(refreshStatus);$('modelSelect').onchange=()=>{localStorage.setItem('manga.model',$('modelSelect').value);updateControls();};
+window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
+function clearFolderScope(){activeFolder='';localStorage.removeItem('manga.folderScope');}
+async function addFolder(){
+  if(busy)return;await saveSelected();if(busy)return;setBusy(true);notify('');$('progressPanel').hidden=false;
+  try{
+    $('progressText').textContent='폴더 이미지 목록 확인 중';$('progressPercent').textContent='';$('progressBar').value=0;
+    const scan=await api('/api/folders/scan',{method:'POST',body:{path:$('folderPath').value.trim(),recursive:$('folderRecursive').checked}});
+    if(!scan.files.length)throw new Error('폴더에 PNG, JPG, WEBP 이미지가 없습니다.');
+    const imported=[],errors=[];let reused=0;
+    for(let i=0;i<scan.files.length;i++){
+      const file=scan.files[i];$('progressText').textContent=`이미지 추가 ${i+1}/${scan.files.length} · ${file.relative_path}`;
+      $('progressPercent').textContent=`${Math.round((i+1)/scan.files.length*100)}%`;$('progressBar').value=(i+1)/scan.files.length;
+      try{const result=await api('/api/folders/import-image',{method:'POST',body:{path:file.path,folder:scan.folder}});imported.push(result.session_id);if(result.reused)reused++;}
+      catch(error){errors.push(`${file.relative_path}: ${error.message}`);}
+    }
+    if(imported.length){
+      activeFolder=scan.folder;localStorage.setItem('manga.folderScope',activeFolder);localStorage.setItem('manga.folderPath',activeFolder);
+      await openSession(imported[0]);
+    }else await refreshPages();
+    notify(`${imported.length}페이지 추가 · 기존 작업 재사용 ${reused}개 · 실패 ${errors.length}개`+(errors.length?'\n'+errors.slice(0,5).join('\n'):''),errors.length===0);
+  }finally{$('progressPanel').hidden=true;setBusy(false);}
+}
+async function undoEdit(){
+  if(busy||!state)return;
+  clearTimeout(autoSaveTimer);if(autoSavePromise)await autoSavePromise;
+  if(dirty){dirty=false;renderEditor();updateControls();notify('저장하지 않은 수정을 되돌렸습니다.',true);return;}
+  setBusy(true);
+  try{const restored=await api(`/api/sessions/${state.id}/undo`,{method:'POST'});$('fontSelect').value=restored.font_id||'';localStorage.setItem('manga.font',$('fontSelect').value);await acceptState(restored);await refreshPages();notify(`${restored.undo_label} 작업을 되돌렸습니다. 미리보기를 갱신해 주세요.`,true);}
+  finally{setBusy(false);}
+}
+async function deleteSelected(){
+  if(busy||!selected())return;
+  await saveSelected();if(busy||!selected())return;const id=selectedId;setBusy(true);
+  try{await acceptState(await api(`/api/sessions/${state.id}/regions/${id}`,{method:'DELETE'}));await refreshPages();notify('선택한 말풍선을 삭제했습니다. Ctrl+Z로 복구할 수 있습니다.',true);}
+  finally{setBusy(false);}
+}
+async function startBatch(){
+  if(busy||!pageItems.length)return;
+  await saveSelected();if(busy)return;notify('');setBusy(true);
+  try{
+    const job=await api('/api/batch/jobs',{method:'POST',body:{action:'full',session_ids:pageItems.map(p=>p.id),
+      model:$('modelSelect').value,confidence:Number($('confidence').value),size:Number($('detectSize').value),
+      detailed:$('detailed').checked,glossary:$('glossary').value,style:$('styleInput').value,
+      font_id:$('fontSelect').value,tone:$('toneSelect').value,context_note:$('contextNotes').value,
+      only_missing:!$('retranslateExisting').checked}});
+    activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
+  }catch(error){setBusy(false);throw error;}
+}
+async function downloadAll(){
+  if(busy||!pageItems.length)return;await saveSelected();if(busy)return;setBusy(true);
+  try{
+    const response=await fetch('/api/batch/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_ids:pageItems.map(p=>p.id)})});
+    if(!response.ok){const error=await response.json();throw new Error(error.detail||'전체 결과를 저장하지 못했습니다.');}
+    const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');
+    link.href=url;link.download='manga-translated.zip';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }finally{setBusy(false);}
+}
+async function refreshFonts(preferred){
+  const response=await api('/api/fonts');fontItems=response.fonts;
+  const wanted=preferred??$('fontSelect').value??localStorage.getItem('manga.font')??'';
+  $('fontSelect').innerHTML='<option value="">기본 폰트 · 맑은 고딕</option>'+fontItems.map(f=>`<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)} (${escapeHtml(f.source)})</option>`).join('');
+  $('fontSelect').value=fontItems.some(f=>f.id===wanted)?wanted:'';
+  renderEditor();updateControls();
+}
+async function initialize(){
+  const savedJob=localStorage.getItem('manga.job');if(savedJob)setBusy(true);
+  try{
+    $('folderPath').value=localStorage.getItem('manga.folderPath')||(await api('/api/folders/default')).path;
+    $('toneSelect').value=localStorage.getItem('manga.tone')||'preserve';
+    $('contextNotes').value=localStorage.getItem('manga.contextNotes')||'';
+    await refreshFonts(localStorage.getItem('manga.font')||'');
+    await refreshPages();const saved=localStorage.getItem('manga.session');
+    if(saved&&pageItems.some(p=>p.id===saved))await openSession(saved);else if(pageItems.length)await openSession(pageItems[0].id);
+    await refreshStatus();
+    if(savedJob){try{await pollJob(savedJob);}catch(error){localStorage.removeItem('manga.job');throw error;}}
+  }finally{if(!savedJob||!activeJob)setBusy(false);}
+}
+$('oneClickButton').onclick=()=>guard(()=>startJob('full'));
+$('cancelJobButton').onclick=()=>guard(async()=>{
+  if(!activeJob||cancelRequested)return;cancelRequested=true;updateControls();
+  try{const job=await api(`/api/jobs/${activeJob}/cancel`,{method:'POST'});$('progressText').textContent=job.message;}
+  catch(error){cancelRequested=false;updateControls();throw error;}
+});
+$('batchTranslateButton').onclick=()=>guard(startBatch);
+$('downloadAllButton').onclick=()=>guard(downloadAll);
+$('addFolderButton').onclick=()=>guard(addFolder);
+$('folderButton').onclick=()=>guard(async()=>{
+  if(busy)return;let chosen=null;setBusy(true);notify('Windows 폴더 선택 창에서 만화 폴더를 선택하세요.');
+  try{chosen=await api('/api/folders/pick',{method:'POST',body:{initial_path:$('folderPath').value}});}
+  finally{setBusy(false);}
+  if(chosen?.path){$('folderPath').value=chosen.path;localStorage.setItem('manga.folderPath',chosen.path);await addFolder();}
+  else notify('폴더 선택을 취소했습니다.');
+});
+$('manualFolderButton').onclick=()=>{if(busy)return;$('folderPanel').hidden=!$('folderPanel').hidden;if(!$('folderPanel').hidden)$('folderPath').focus();};
+$('folderPath').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();guard(addFolder);}});
+$('showAllPages').onclick=()=>guard(async()=>{if(busy)return;await saveSelected();clearFolderScope();await refreshPages();});
+$('undoEditButton').onclick=()=>guard(undoEdit);$('deleteSelectedButton').onclick=()=>guard(deleteSelected);
+$('fontSelect').onchange=()=>{localStorage.setItem('manga.font',$('fontSelect').value);updateControls();notify('폰트를 선택했습니다. 미리보기 갱신 또는 원클릭 번역으로 적용하세요.',true);};
+$('toneSelect').onchange=()=>{localStorage.setItem('manga.tone',$('toneSelect').value);notify('말투 설정을 바꿨습니다. 기존 대사는 이 대사 재번역을 누르거나 기존 번역 다시 번역을 선택해 적용하세요.',true);};
+$('contextNotes').oninput=()=>localStorage.setItem('manga.contextNotes',$('contextNotes').value);
+$('fontFile').onchange=()=>guard(async()=>{
+  const file=$('fontFile').files[0];if(!file||busy)return;await saveSelected();if(busy)return;setBusy(true);
+  try{const form=new FormData();form.append('file',file);const font=await api('/api/fonts',{method:'POST',body:form});await refreshFonts(font.id);localStorage.setItem('manga.font',font.id);notify(`${font.name} 폰트를 추가했습니다. 미리보기를 갱신해 적용하세요.`,true);}
+  finally{$('fontFile').value='';setBusy(false);}
+});
+document.addEventListener('keydown',event=>{
+  const editable=event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable="true"]');
+  if(editable||event.defaultPrevented||event.isComposing||busy||$('confirmDialog').open)return;
+  if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='z'){event.preventDefault();guard(undoEdit);}
+  else if(event.key==='Delete'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){if(selected()){event.preventDefault();guard(deleteSelected);}}
+  else if(event.key==='Escape'){gesture=null;selectTool('select');}
+  else if(event.key.toLowerCase()==='v'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){selectTool('select');}
+});
+async function guard(callback){try{await callback();}catch(error){notify(error.message);console.error(error);}}
+guard(initialize);
