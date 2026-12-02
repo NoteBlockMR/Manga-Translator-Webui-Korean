@@ -77,12 +77,13 @@ def output_path(state):
     return path / 'translated.png'
 
 
-def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False):
+def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, detection_source='model'):
     image = original(state)
     x1, y1, x2, y2 = bbox
     crop = np.asarray(image)[y1:y2, x1:x2]
     region = {'id': uuid.uuid4().hex[:12], 'bbox': bbox, 'confidence': confidence, 'refined': refined,
-              'manual': manual, 'source': '', 'translation': '', 'enabled': True,
+              'manual': manual, 'detection_source': 'manual' if manual else detection_source,
+              'source': '', 'translation': '', 'enabled': True,
               'margin': 3, 'expansion': 1, 'max_font': 42, 'font_id': '', 'warning': '', 'text_kind': 'auto'}
     Image.fromarray(bubble).save(mask_path(state, region))
     ink = extract_ink(crop, bubble)

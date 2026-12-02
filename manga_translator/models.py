@@ -8,6 +8,7 @@ from PIL import Image
 
 from . import config
 from .geometry import refine_bubble, has_bubble_interior
+from .negative_text import detect_negative_text, merge_negative_candidates
 
 MODEL_LOCK = threading.RLock()
 _detector = None
@@ -30,7 +31,7 @@ def detector():
     return _detector
 
 
-def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args: None):
+def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args: None, negative_text=True):
     with MODEL_LOCK:
         model = detector()
         rgb = np.asarray(image)
@@ -77,6 +78,8 @@ def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args
         for candidate in sorted(candidates, key=lambda c: -c['confidence']):
             if not any(_mask_iou(candidate, other) > .45 for other in kept):
                 kept.append(candidate)
+        if negative_text:
+            kept = merge_negative_candidates(kept, detect_negative_text(rgb, progress))
         return kept
 
 

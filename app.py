@@ -24,7 +24,7 @@ from manga_translator.geometry import reading_order, refine_bubble, safe_mask
 from manga_translator.cancellation import CancelToken, JobCancelled
 from manga_translator.effects import is_excluded
 
-app = FastAPI(title='말풍선 공방', version='0.2.2')
+app = FastAPI(title='말풍선 공방', version='0.2.3')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -385,6 +385,7 @@ class JobRequest(BaseModel):
     tone: Literal['preserve', 'casual', 'polite'] = 'preserve'
     context_note: str = Field(default='', max_length=4000)
     exclude_effects: bool = True
+    negative_text: bool = True
 
 
 def run_job(job_id, request):

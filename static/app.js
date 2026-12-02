@@ -49,7 +49,7 @@ function updateControls() {
   $('fileInput').disabled = busy; $('demoButton').disabled = busy;
   $('modelSelect').disabled = busy;
   for(const id of ['fontSelect','fontFile','folderButton']) $(id).disabled=busy;
-  for(const id of ['toneSelect','contextNotes','retranslateExisting','excludeEffects','detectSize','confidence','detailed','glossary','styleInput']) $(id).disabled=busy;
+  for(const id of ['toneSelect','contextNotes','retranslateExisting','excludeEffects','negativeText','detectSize','confidence','detailed','glossary','styleInput']) $(id).disabled=busy;
   document.querySelectorAll('#regionEditor button,#regionEditor input,#regionEditor textarea,#regionEditor select').forEach(el => el.disabled = busy);
   $('staleLabel').textContent = state?.output_url && (dirty || fontPending || effectsPending || state.output_revision !== state.revision) ? '수정한 내용을 미리보기에 반영해 주세요' : '';
   $('canvas').style.cursor = tool === 'select' ? 'default' : tool === 'rectangle' ? 'crosshair' : 'cell';
@@ -105,7 +105,7 @@ function renderEditor() {
   const r=selected();
   if(!r) { $('regionEditor').innerHTML='<p class="placeholder">말풍선을 선택하면 원문과 번역문을<br>확인하고 다듬을 수 있습니다.</p>';return; }
   $('regionEditor').innerHTML=`<div class="editor-title"><span>말풍선 ${r.number}</span><button id="deleteRegion">영역 삭제</button></div>
-    <p class="region-meta">${r.manual?'직접 추가':`감지 신뢰도 ${Math.round(r.confidence*100)}%`} · ${r.refined?'경계 보정됨':'마스크 확인 권장'} · 글자 ${r.ink_pixels.toLocaleString()}px</p>
+    <p class="region-meta">${r.manual?'직접 추가':r.detection_source==='negative_text'?'흰 글자 보완 감지':`감지 신뢰도 ${Math.round(r.confidence*100)}%`} · ${r.refined?'경계 보정됨':'마스크 확인 권장'} · 글자 ${r.ink_pixels.toLocaleString()}px</p>
     <img class="crop-preview" src="${r.crop_url}" alt="선택한 말풍선 원본">
     <label class="check"><input id="regionEnabled" type="checkbox" ${r.enabled?'checked':''}> 이 말풍선 번역에 포함</label>
     <label for="textKind">글자 종류</label><select id="textKind"><option value="auto" ${!r.text_kind||r.text_kind==='auto'?'selected':''}>자동 판별</option><option value="dialogue" ${r.text_kind==='dialogue'?'selected':''}>대사 · 효과음 후보여도 번역</option><option value="effect" ${r.text_kind==='effect'?'selected':''}>효과음 · 제외 설정 적용</option></select>
@@ -264,7 +264,7 @@ async function startJob(action, extra={}) {
     const job=await api(`/api/sessions/${state.id}/jobs`,{method:'POST',body:{action,model:$('modelSelect').value,
       confidence:Number($('confidence').value),size:Number($('detectSize').value),detailed:$('detailed').checked,
       glossary:$('glossary').value,style:$('styleInput').value,font_id:$('fontSelect').value,
-      tone:$('toneSelect').value,context_note:$('contextNotes').value,exclude_effects:$('excludeEffects').checked,
+      tone:$('toneSelect').value,context_note:$('contextNotes').value,exclude_effects:$('excludeEffects').checked,negative_text:$('negativeText').checked,
       only_missing:!$('retranslateExisting').checked,...extra}});
     activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
   }catch(e){setBusy(false);throw e;}
@@ -356,7 +356,7 @@ async function startBatch(){
     const job=await api('/api/batch/jobs',{method:'POST',body:{action:'full',session_ids:pageItems.map(p=>p.id),
       model:$('modelSelect').value,confidence:Number($('confidence').value),size:Number($('detectSize').value),
       detailed:$('detailed').checked,glossary:$('glossary').value,style:$('styleInput').value,
-      font_id:$('fontSelect').value,tone:$('toneSelect').value,context_note:$('contextNotes').value,exclude_effects:$('excludeEffects').checked,
+      font_id:$('fontSelect').value,tone:$('toneSelect').value,context_note:$('contextNotes').value,exclude_effects:$('excludeEffects').checked,negative_text:$('negativeText').checked,
       only_missing:!$('retranslateExisting').checked}});
     activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
   }catch(error){setBusy(false);throw error;}
@@ -384,6 +384,7 @@ async function initialize(){
     $('toneSelect').value=localStorage.getItem('manga.tone')||'preserve';
     $('contextNotes').value=localStorage.getItem('manga.contextNotes')||'';
     $('excludeEffects').checked=localStorage.getItem('manga.excludeEffects')!=='false';
+    $('negativeText').checked=localStorage.getItem('manga.negativeText')!=='false';
     await refreshFonts(localStorage.getItem('manga.font')||'');
     await refreshPages();const saved=localStorage.getItem('manga.session');
     if(saved&&pageItems.some(p=>p.id===saved))await openSession(saved);else if(pageItems.length)await openSession(pageItems[0].id);
@@ -414,6 +415,7 @@ $('undoEditButton').onclick=()=>guard(undoEdit);$('deleteSelectedButton').onclic
 $('fontSelect').onchange=()=>{localStorage.setItem('manga.font',$('fontSelect').value);updateControls();notify('폰트를 선택했습니다. 미리보기 갱신 또는 원클릭 번역으로 적용하세요.',true);};
 $('toneSelect').onchange=()=>{localStorage.setItem('manga.tone',$('toneSelect').value);notify('말투 설정을 바꿨습니다. 기존 대사는 이 대사 재번역을 누르거나 기존 번역 다시 번역을 선택해 적용하세요.',true);};
 $('contextNotes').oninput=()=>localStorage.setItem('manga.contextNotes',$('contextNotes').value);
+$('negativeText').onchange=()=>{localStorage.setItem('manga.negativeText',String($('negativeText').checked));notify('흰 글자 보완 감지 설정은 다음 분석부터 적용됩니다. 기존 페이지는 말풍선 분석 + OCR을 다시 실행하세요.',true);};
 $('excludeEffects').onchange=()=>guard(async()=>{
   localStorage.setItem('manga.excludeEffects',String($('excludeEffects').checked));updateControls();
   if(state&&!busy)await startJob('render');
