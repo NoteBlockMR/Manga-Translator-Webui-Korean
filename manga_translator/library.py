@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from . import config, storage, folder_workspace
+from .effects import is_excluded
 
 
 def natural_key(value):
@@ -35,7 +36,7 @@ def previous_context(state):
     if not earlier:
         return ''
     previous = max(earlier, key=page_order)
-    return '\n'.join(f"{r['source']} => {r['translation']}" for r in previous['regions'] if r['enabled'])
+    return '\n'.join(f"{r['source']} => {r['translation']}" for r in previous['regions'] if r['enabled'] and not is_excluded(previous, r))
 
 
 def folder_path(value):

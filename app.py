@@ -22,8 +22,9 @@ from pydantic import BaseModel, Field
 from manga_translator import config, models, storage, translation, library, pipeline, fonts
 from manga_translator.geometry import reading_order, refine_bubble, safe_mask
 from manga_translator.cancellation import CancelToken, JobCancelled
+from manga_translator.effects import is_excluded
 
-app = FastAPI(title='말풍선 공방', version='0.2.1')
+app = FastAPI(title='말풍선 공방', version='0.2.2')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -225,6 +226,7 @@ class RegionEdit(BaseModel):
     expansion: int | None = Field(default=None, ge=0, le=4)
     max_font: int | None = Field(default=None, ge=10, le=80)
     font_id: str | None = Field(default=None, max_length=64)
+    text_kind: Literal['auto', 'dialogue', 'effect'] | None = None
 
 
 @app.patch('/api/sessions/{session_id}/regions/{region_id}')
@@ -382,6 +384,7 @@ class JobRequest(BaseModel):
     font_id: str = Field(default='', max_length=64)
     tone: Literal['preserve', 'casual', 'polite'] = 'preserve'
     context_note: str = Field(default='', max_length=4000)
+    exclude_effects: bool = True
 
 
 def run_job(job_id, request):
@@ -453,7 +456,7 @@ def run_batch(job_id, request):
         try:
             progress('순차 번역 시작', 0)
             finished = pipeline.process_page(session_id, request, progress, previous_context, token)
-            previous_context = '\n'.join(f"{r['source']} => {r['translation']}" for r in finished['regions'] if r['enabled'])
+            previous_context = '\n'.join(f"{r['source']} => {r['translation']}" for r in finished['regions'] if r['enabled'] and not is_excluded(finished, r))
             with job_lock:
                 job['completed'] += 1
         except JobCancelled:

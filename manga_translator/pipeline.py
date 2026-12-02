@@ -1,6 +1,7 @@
 """One page is completely processed before the next page starts."""
 from . import models, storage, translation, fonts
 from .geometry import reading_order
+from .effects import is_excluded
 
 
 def process_page(session_id, request, progress, previous_context='', cancel_token=None):
@@ -8,6 +9,12 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
         cancel_token.check()
     state = storage.load(session_id)
     full = request.action == 'full'
+    exclude_effects = getattr(request, 'exclude_effects', True)
+    if 'exclude_effects' not in state or state['exclude_effects'] != exclude_effects:
+        storage.snapshot_edit(state, label='효과음 제외 설정 변경')
+        state['exclude_effects'] = exclude_effects
+        state['revision'] += 1
+        storage.save(state)
     if request.action in ('full', 'translate', 'render'):
         font_id = getattr(request, 'font_id', '')
         fonts.resolve_font(font_id)
@@ -47,11 +54,11 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
         if not request.model.strip():
             raise ValueError('Ollama 번역 모델을 선택해 주세요.')
         models.unload()
-        current = '\n'.join(f"{i+1}. {r['source']}" for i, r in enumerate(state['regions']) if r['enabled'])
+        current = '\n'.join(f"{i+1}. {r['source']}" for i, r in enumerate(state['regions']) if r['enabled'] and not is_excluded(state, r))
         context = (f'Character relationships and story notes:\n{getattr(request, "context_note", "")}\n\n'
                    f'Previous page dialogue and translations:\n{previous_context[-3500:]}\n\n'
                    f'Current page Japanese dialogue:\n{current}')
-        targets = [r for r in regions if r['source'].strip() and
+        targets = [r for r in regions if r['source'].strip() and not is_excluded(state, r) and
                    (not request.only_missing or not r['translation'].strip())]
         if targets:
             storage.snapshot_edit(state, label='한국어 번역')

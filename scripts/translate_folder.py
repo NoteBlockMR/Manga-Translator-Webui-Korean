@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from manga_translator import config, models, storage, translation, folder_workspace
 from manga_translator.geometry import reading_order
+from manga_translator.effects import is_excluded
 from PIL import Image, ImageOps
 
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp'}
@@ -120,7 +121,7 @@ def run(args, source, output, checkpoint, files):
     glossary = args.glossary.read_text(encoding='utf-8') if args.glossary else ''
     analysis_key = fingerprint([args.size, args.confidence, not args.no_tiles, config.BUBBLE_REVISION,
                                 config.OCR_REVISION, 'dual-polarity-interior-v2'])
-    translation_key = fingerprint([model, glossary, args.style, args.tone, args.context_note])
+    translation_key = fingerprint([model, glossary, args.style, args.tone, args.context_note, not args.include_effects, 'effect-filter-v1'])
     storage.DATA = checkpoint / 'projects'
     storage.DATA.mkdir(exist_ok=True)
     analyzed, completed, errors, warnings_list = 0, 0, [], []
@@ -145,6 +146,9 @@ def run(args, source, output, checkpoint, files):
                 manifest['pages'][relative] = entry
                 write_json(manifest_path, manifest)
             state = storage.load(entry['session_id'])
+            if 'exclude_effects' not in state or state['exclude_effects'] != (not args.include_effects):
+                state['exclude_effects'] = not args.include_effects
+                state['revision'] += 1
             state.update(source_path=str(path), source_sha256=digest, folder_root=str(source),
                          source_relative_path=relative)
             folder_workspace.attach(state, raw, workspace=output)
@@ -185,10 +189,10 @@ def run(args, source, output, checkpoint, files):
                     entry['translation_key'] = translation_key
                     write_json(manifest_path, manifest)
                 models.unload()
-                current = '\n'.join(r['source'] for r in state['regions'] if r['enabled'])
+                current = '\n'.join(r['source'] for r in state['regions'] if r['enabled'] and not is_excluded(state, r))
                 context = f'Story notes:\n{args.context_note}\nPrevious page:\n{previous_context[-3500:]}\nCurrent page:\n{current}'
                 for number, region in enumerate(state['regions'], 1):
-                    if not region['enabled'] or not region['source'].strip() or region['translation'].strip():
+                    if not region['enabled'] or is_excluded(state, region) or not region['source'].strip() or region['translation'].strip():
                         continue
                     region['translation'] = translation.translate(region['source'], model, context, glossary, args.style, args.tone)
                     state['revision'] += 1
@@ -201,7 +205,7 @@ def run(args, source, output, checkpoint, files):
                     storage.render(state)
                 entry['output'] = str(Path(state['saved_output']).relative_to(output))
                 completed += 1
-                previous_context = '\n'.join(f"{r['source']} => {r['translation']}" for r in state['regions'] if r['enabled'])
+                previous_context = '\n'.join(f"{r['source']} => {r['translation']}" for r in state['regions'] if r['enabled'] and not is_excluded(state, r))
                 for region in state['regions']:
                     if region['warning']:
                         warnings_list.append({'file': relative, 'region': region['id'], 'warning': region['warning']})
@@ -243,6 +247,7 @@ def main():
     parser.add_argument('--style', default='자연스러운 만화 대사')
     parser.add_argument('--tone', choices=['preserve', 'casual', 'polite'], default='preserve')
     parser.add_argument('--context-note', default='', help='인물 관계나 상황 메모')
+    parser.add_argument('--include-effects', action='store_true', help='효과음도 번역에 포함')
     parser.add_argument('--force', action='store_true', help='기존 분석·번역 대신 처음부터 처리')
     args = parser.parse_args()
     if not .1 <= args.confidence <= .95:

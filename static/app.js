@@ -36,21 +36,22 @@ function updateControls() {
   $('translateButton').disabled = !hasRegions || busy || !$('modelSelect').value;
   $('renderButton').disabled = !hasRegions || busy;
   const fontPending=!!state&&$('fontSelect').value!==(state.font_id||'');
+  const effectsPending=!!state&&$('excludeEffects').checked!==(state.exclude_effects??true);
   $('oneClickButton').disabled = !state || busy || !$('modelSelect').value;
   $('batchTranslateButton').disabled = !pageItems.length || busy || !$('modelSelect').value;
   $('downloadAllButton').disabled = busy || dirty || !pageItems.some(p=>p.output_current);
   $('undoEditButton').disabled = busy || !state || (!dirty && !state.undo_count);
   $('deleteSelectedButton').disabled = busy || !selected();
   for(const id of ['folderPath','folderRecursive','addFolderButton','showAllPages']) $(id).disabled=busy;
-  $('downloadButton').disabled = !state?.output_url || busy || dirty || fontPending || state.output_revision !== state.revision;
+  $('downloadButton').disabled = !state?.output_url || busy || dirty || fontPending || effectsPending || state.output_revision !== state.revision;
   $('exportButton').disabled = !state || busy || dirty;
   $('manualFolderButton').disabled=busy;
   $('fileInput').disabled = busy; $('demoButton').disabled = busy;
   $('modelSelect').disabled = busy;
   for(const id of ['fontSelect','fontFile','folderButton']) $(id).disabled=busy;
-  for(const id of ['toneSelect','contextNotes','retranslateExisting','detectSize','confidence','detailed','glossary','styleInput']) $(id).disabled=busy;
+  for(const id of ['toneSelect','contextNotes','retranslateExisting','excludeEffects','detectSize','confidence','detailed','glossary','styleInput']) $(id).disabled=busy;
   document.querySelectorAll('#regionEditor button,#regionEditor input,#regionEditor textarea,#regionEditor select').forEach(el => el.disabled = busy);
-  $('staleLabel').textContent = state?.output_url && (dirty || fontPending || state.output_revision !== state.revision) ? '수정한 내용을 미리보기에 반영해 주세요' : '';
+  $('staleLabel').textContent = state?.output_url && (dirty || fontPending || effectsPending || state.output_revision !== state.revision) ? '수정한 내용을 미리보기에 반영해 주세요' : '';
   $('canvas').style.cursor = tool === 'select' ? 'default' : tool === 'rectangle' ? 'crosshair' : 'cell';
   $('cancelJobButton').hidden=!activeJob;
   $('cancelJobButton').disabled=cancelRequested;
@@ -107,6 +108,8 @@ function renderEditor() {
     <p class="region-meta">${r.manual?'직접 추가':`감지 신뢰도 ${Math.round(r.confidence*100)}%`} · ${r.refined?'경계 보정됨':'마스크 확인 권장'} · 글자 ${r.ink_pixels.toLocaleString()}px</p>
     <img class="crop-preview" src="${r.crop_url}" alt="선택한 말풍선 원본">
     <label class="check"><input id="regionEnabled" type="checkbox" ${r.enabled?'checked':''}> 이 말풍선 번역에 포함</label>
+    <label for="textKind">글자 종류</label><select id="textKind"><option value="auto" ${!r.text_kind||r.text_kind==='auto'?'selected':''}>자동 판별</option><option value="dialogue" ${r.text_kind==='dialogue'?'selected':''}>대사 · 효과음 후보여도 번역</option><option value="effect" ${r.text_kind==='effect'?'selected':''}>효과음 · 제외 설정 적용</option></select>
+    <p id="exclusionNotice" class="warning" ${r.translation_excluded?'':'hidden'}>${escapeHtml(r.exclusion_reason||'')}</p>
     <label for="sourceText">일본어 원문</label><textarea id="sourceText" lang="ja" rows="3" spellcheck="false">${escapeHtml(r.source)}</textarea>
     <label for="translationText">한국어 번역</label><textarea id="translationText" lang="ko" rows="3" placeholder="번역을 실행하거나 직접 입력하세요.">${escapeHtml(r.translation)}</textarea>
     <div class="editor-actions"><button id="ocrRegion">OCR 다시 읽기</button><button id="translateRegion">이 대사 재번역</button></div>
@@ -117,7 +120,7 @@ function renderEditor() {
     <label for="regionFont">이 말풍선 폰트</label><select id="regionFont"><option value="">페이지 폰트 사용</option>${fontItems.map(f=>`<option value="${escapeHtml(f.id)}" ${r.font_id===f.id?'selected':''}>${escapeHtml(f.name)}</option>`).join('')}</select>
     <p id="regionWarning" class="warning" ${r.warning?'':'hidden'}>${escapeHtml(r.warning||'')}</p>
     <button id="saveRegion" class="editor-save">수정 저장</button>`;
-  $('regionEditor').querySelectorAll('input,textarea,select').forEach(el=>el.addEventListener('input',()=>{editorVersion++;dirty=true;$('saveRegion').textContent='수정 저장 · 저장하지 않은 변경';updateControls();if(el.id==='translationText'||el.id==='regionFont')scheduleAutoSave();}));
+  $('regionEditor').querySelectorAll('input,textarea,select').forEach(el=>el.addEventListener('input',()=>{editorVersion++;dirty=true;$('saveRegion').textContent='수정 저장 · 저장하지 않은 변경';updateControls();if(el.id==='translationText'||el.id==='regionFont'||el.id==='textKind')scheduleAutoSave();}));
   $('translationText').addEventListener('compositionstart',()=>{textComposing=true;clearTimeout(autoSaveTimer);});
   $('translationText').addEventListener('compositionend',()=>{textComposing=false;scheduleAutoSave();});
   $('saveRegion').onclick=()=>guard(async()=>{await saveSelected();notify('대사와 번역 이미지를 저장했습니다.',true);});
@@ -142,7 +145,7 @@ async function saveSelected() {
 }
 function editorValues(){
   return {source:$('sourceText').value,translation:$('translationText').value,enabled:$('regionEnabled').checked,
-    margin:Number($('marginInput').value),expansion:Number($('expansionInput').value),max_font:Number($('fontInput').value),font_id:$('regionFont').value};
+    margin:Number($('marginInput').value),expansion:Number($('expansionInput').value),max_font:Number($('fontInput').value),font_id:$('regionFont').value,text_kind:$('textKind').value};
 }
 function scheduleAutoSave(){
   clearTimeout(autoSaveTimer);if(textComposing)return;autoSaveTimer=setTimeout(()=>guard(runAutoSave),1000);
@@ -160,6 +163,7 @@ async function runAutoSave(){
     await acceptState(next,false,{keepEditor:true});
     const warning=selected()?.warning||'';
     if($('regionWarning')){$('regionWarning').textContent=warning;$('regionWarning').hidden=!warning;}
+    if($('exclusionNotice')){$('exclusionNotice').textContent=selected()?.exclusion_reason||'';$('exclusionNotice').hidden=!selected()?.translation_excluded;}
     $('saveRegion').textContent=dirty?'수정 저장 · 저장하지 않은 변경':'저장됨 · 이미지 반영 완료';
     await refreshPages();
     if(dirty)scheduleAutoSave();
@@ -260,7 +264,8 @@ async function startJob(action, extra={}) {
     const job=await api(`/api/sessions/${state.id}/jobs`,{method:'POST',body:{action,model:$('modelSelect').value,
       confidence:Number($('confidence').value),size:Number($('detectSize').value),detailed:$('detailed').checked,
       glossary:$('glossary').value,style:$('styleInput').value,font_id:$('fontSelect').value,
-      tone:$('toneSelect').value,context_note:$('contextNotes').value,only_missing:!$('retranslateExisting').checked,...extra}});
+      tone:$('toneSelect').value,context_note:$('contextNotes').value,exclude_effects:$('excludeEffects').checked,
+      only_missing:!$('retranslateExisting').checked,...extra}});
     activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
   }catch(e){setBusy(false);throw e;}
 }
@@ -351,7 +356,7 @@ async function startBatch(){
     const job=await api('/api/batch/jobs',{method:'POST',body:{action:'full',session_ids:pageItems.map(p=>p.id),
       model:$('modelSelect').value,confidence:Number($('confidence').value),size:Number($('detectSize').value),
       detailed:$('detailed').checked,glossary:$('glossary').value,style:$('styleInput').value,
-      font_id:$('fontSelect').value,tone:$('toneSelect').value,context_note:$('contextNotes').value,
+      font_id:$('fontSelect').value,tone:$('toneSelect').value,context_note:$('contextNotes').value,exclude_effects:$('excludeEffects').checked,
       only_missing:!$('retranslateExisting').checked}});
     activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
   }catch(error){setBusy(false);throw error;}
@@ -378,6 +383,7 @@ async function initialize(){
     $('folderPath').value=localStorage.getItem('manga.folderPath')||(await api('/api/folders/default')).path;
     $('toneSelect').value=localStorage.getItem('manga.tone')||'preserve';
     $('contextNotes').value=localStorage.getItem('manga.contextNotes')||'';
+    $('excludeEffects').checked=localStorage.getItem('manga.excludeEffects')!=='false';
     await refreshFonts(localStorage.getItem('manga.font')||'');
     await refreshPages();const saved=localStorage.getItem('manga.session');
     if(saved&&pageItems.some(p=>p.id===saved))await openSession(saved);else if(pageItems.length)await openSession(pageItems[0].id);
@@ -408,6 +414,10 @@ $('undoEditButton').onclick=()=>guard(undoEdit);$('deleteSelectedButton').onclic
 $('fontSelect').onchange=()=>{localStorage.setItem('manga.font',$('fontSelect').value);updateControls();notify('폰트를 선택했습니다. 미리보기 갱신 또는 원클릭 번역으로 적용하세요.',true);};
 $('toneSelect').onchange=()=>{localStorage.setItem('manga.tone',$('toneSelect').value);notify('말투 설정을 바꿨습니다. 기존 대사는 이 대사 재번역을 누르거나 기존 번역 다시 번역을 선택해 적용하세요.',true);};
 $('contextNotes').oninput=()=>localStorage.setItem('manga.contextNotes',$('contextNotes').value);
+$('excludeEffects').onchange=()=>guard(async()=>{
+  localStorage.setItem('manga.excludeEffects',String($('excludeEffects').checked));updateControls();
+  if(state&&!busy)await startJob('render');
+});
 $('fontFile').onchange=()=>guard(async()=>{
   const file=$('fontFile').files[0];if(!file||busy)return;await saveSelected();if(busy)return;setBusy(true);
   try{const form=new FormData();form.append('file',file);const font=await api('/api/fonts',{method:'POST',body:form});await refreshFonts(font.id);localStorage.setItem('manga.font',font.id);notify(`${font.name} 폰트를 추가했습니다. 미리보기를 갱신해 적용하세요.`,true);}

@@ -15,6 +15,7 @@ from .config import DATA
 from .geometry import extract_ink, polygons, reading_order, dark_background
 from .rendering import compose_region
 from . import folder_workspace
+from .effects import is_excluded, exclusion_reason
 
 STATE_LOCK = threading.RLock()
 
@@ -49,7 +50,7 @@ def create(image, filename):
     (path / 'regions').mkdir()
     image.save(path / 'original.png')
     state = {'id': session_id, 'filename': Path(filename).name, 'width': image.width, 'height': image.height,
-             'regions': [], 'revision': 0, 'output_revision': -1}
+             'regions': [], 'revision': 0, 'output_revision': -1, 'exclude_effects': True}
     save(state)
     return state
 
@@ -82,7 +83,7 @@ def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False):
     crop = np.asarray(image)[y1:y2, x1:x2]
     region = {'id': uuid.uuid4().hex[:12], 'bbox': bbox, 'confidence': confidence, 'refined': refined,
               'manual': manual, 'source': '', 'translation': '', 'enabled': True,
-              'margin': 3, 'expansion': 1, 'max_font': 42, 'font_id': '', 'warning': ''}
+              'margin': 3, 'expansion': 1, 'max_font': 42, 'font_id': '', 'warning': '', 'text_kind': 'auto'}
     Image.fromarray(bubble).save(mask_path(state, region))
     ink = extract_ink(crop, bubble)
     region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble) else 'dark_on_light'
@@ -198,7 +199,7 @@ def render(state):
     output = np.array(original(state))
     for region in state['regions']:
         region['warning'] = ''
-        if not region['enabled'] or not region['translation'].strip():
+        if not region['enabled'] or is_excluded(state, region) or not region['translation'].strip():
             continue
         ensure_ink_polarity(state, region)
         x1, y1, x2, y2 = region['bbox']
@@ -245,6 +246,9 @@ def public(state):
     result['regions'] = []
     for i, region in enumerate(state['regions']):
         item = dict(region)
+        item['text_kind'] = region.get('text_kind', 'auto')
+        item['exclusion_reason'] = exclusion_reason(state, region)
+        item['translation_excluded'] = bool(item['exclusion_reason'])
         x1, y1, *_ = region['bbox']
         item.update({'number': i + 1, 'polygons': polygons(mask(state, region), (x1, y1)),
                      'ink_pixels': int(np.count_nonzero(mask(state, region, 'ink'))),
