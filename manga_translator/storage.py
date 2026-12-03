@@ -127,17 +127,24 @@ def ensure_ink_polarity(state, region):
 
 
 def snapshot_edit(state, region=None, label='편집'):
-    """Store metadata and only masks which this edit can overwrite."""
+    """Capture the current rendered result so undo never needs AI inference."""
     history = directory(state['id']) / 'undo'
     history.mkdir(exist_ok=True)
     target = history / f'{time.time_ns()}.zip'
-    with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr('project.json', json.dumps(state, ensure_ascii=False))
-        archive.writestr('label.txt', label)
-        if region is not None:
-            for kind in ('bubble', 'ink'):
-                path = mask_path(state, region, kind)
-                archive.write(path, path.name)
+    temporary = target.with_suffix('.pending')
+    try:
+        with zipfile.ZipFile(temporary, 'w', zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('project.json', json.dumps(state, ensure_ascii=False))
+            archive.writestr('label.txt', label)
+            if state.get('output_revision', -1) == state['revision'] and output_path(state).is_file():
+                archive.write(output_path(state), 'previous-rendered.png')
+            if region is not None:
+                for kind in ('bubble', 'ink'):
+                    path = mask_path(state, region, kind)
+                    archive.write(path, path.name)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
     for old in sorted(history.glob('*.zip'))[:-20]:
         old.unlink()
 
@@ -150,6 +157,8 @@ def undo_edit(state):
     with zipfile.ZipFile(snapshots[-1]) as archive:
         previous = json.loads(archive.read('project.json'))
         label = archive.read('label.txt').decode('utf-8')
+        rendered = archive.read('previous-rendered.png') if 'previous-rendered.png' in archive.namelist() else None
+        backup = folder_workspace.backup_before_save(state, directory(state['id']))
         # Archives are generated locally, but still accept only mask basenames.
         import re
         for name in archive.namelist():
@@ -157,8 +166,25 @@ def undo_edit(state):
                 (directory(state['id']) / 'regions' / name).write_bytes(archive.read(name))
     previous['revision'] = state['revision'] + 1
     previous['output_revision'] = -1
+    if backup:
+        previous['last_backup'] = backup
+    if rendered is not None:
+        path = directory(state['id'])
+        versions = path / 'outputs'
+        versions.mkdir(exist_ok=True)
+        name = f"{previous['revision']}_{uuid.uuid4().hex[:12]}.png"
+        temporary = versions / (name + '.tmp')
+        temporary.write_bytes(rendered)
+        temporary.replace(versions / name)
+        canonical = path / 'translated.tmp.png'
+        shutil.copyfile(versions / name, canonical)
+        canonical.replace(path / 'translated.png')
+        previous['output_file'] = 'outputs/' + name
+        folder_workspace.save_translation(previous, path)
+        previous['output_revision'] = previous['revision']
     save(previous)
     snapshots[-1].unlink()
+    prune_outputs(previous)
     return previous, label
 
 
@@ -198,6 +224,26 @@ def ocr_crop(state, region):
     return Image.fromarray(crop).crop((max(0, int(xs.min())-padding), max(0, int(ys.min())-padding),
                                       min(crop.shape[1], int(xs.max())+padding+1),
                                       min(crop.shape[0], int(ys.max())+padding+1)))
+
+
+def prune_outputs(state):
+    path = directory(state['id'])
+    current = output_path(state)
+    files = sorted((file for file in (path / 'outputs').glob('*.png')
+                    if re.fullmatch(r'[0-9]+_[0-9a-f]{12}\.png', file.name)), key=lambda file: file.stat().st_mtime_ns)
+    for file in files[:-20]:
+        if file == current:
+            continue
+        try:
+            file.unlink()
+        except OSError:
+            pass
+
+
+def needs_ai_render(state):
+    return any(region.get('inpaint_method', 'telea') == 'lama' and region['enabled'] and
+               not is_excluded(state, region) and (region['translation'].strip() or region.get('erase_only', False))
+               for region in state['regions'])
 
 
 def render(state, progress=lambda message: None, cancel_token=None):
@@ -245,13 +291,7 @@ def render(state, progress=lambda message: None, cancel_token=None):
     save(state)
     # Versioned browser images avoid replacing a file while a browser reads it.
     # Only generated display-cache files are pruned; original/backup files remain.
-    older = sorted((file for file in versions.glob('*.png')
-                    if re.fullmatch(r'[0-9]+_[0-9a-f]{12}\.png', file.name)), key=lambda file: file.stat().st_mtime_ns)
-    for file in older[:-20]:
-        try:
-            file.unlink()
-        except OSError:
-            pass
+    prune_outputs(state)
 
 
 def public(state):

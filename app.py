@@ -28,7 +28,7 @@ from manga_translator.cancellation import CancelToken, JobCancelled
 from manga_translator.effects import is_excluded, is_effect
 from manga_translator import voice_prompts, comic_archives
 
-app = FastAPI(title='초대형소녀 역식툴', version='0.5.0')
+app = FastAPI(title='초대형소녀 역식툴', version='0.5.1')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -51,6 +51,11 @@ def assert_idle(session_id):
         if any((j['session_id'] == session_id or session_id in j.get('session_ids', []))
                and j['status'] in ('queued', 'running', 'cancelling') for j in jobs.values()):
             raise HTTPException(409, '이 페이지를 처리 중입니다. 완료 후 수정해 주세요.')
+
+
+def render_without_ai(state):
+    if not storage.needs_ai_render(state):
+        storage.render(state)
 
 
 def region_by_id(state, region_id):
@@ -205,10 +210,7 @@ def undo_edit(session_id: str):
         restored_region = next((region['id'] for region in previous['regions'] if region['id'] not in before), None)
         if restored_region:
             result['selected_id'] = restored_region
-        storage.render(previous)
-        updated = storage.public(previous)
-        updated.update({key: result[key] for key in ('undo_label', 'selected_id') if key in result})
-        return updated
+        return result
 
 
 @app.post('/api/upload')
@@ -308,9 +310,14 @@ def edit_region(session_id: str, region_id: str, edit: RegionEdit, render: bool 
         font_changed = page_font is not None and state.get('font_id', '') != page_font
         if not font_changed and not any(region.get(key) != value for key, value in changes.items()):
             if render and state['output_revision'] != state['revision']:
-                storage.render(state)
+                render_without_ai(state)
             return storage.public(state)
         storage.snapshot_edit(state, region, '대사·영역 설정 수정')
+        image_fields = {'source', 'translation', 'enabled', 'margin', 'expansion', 'max_font', 'font_id',
+                        'text_kind', 'text_fill', 'color_start', 'color_end', 'gradient_direction',
+                        'writing_mode', 'inpaint_method', 'erase_only'}
+        image_changed = font_changed or any(key in image_fields and region.get(key) != value for key, value in changes.items())
+        output_was_current = state['output_revision'] == state['revision']
         mask_settings_changed = any(key in changes and region.get(key) != changes[key] for key in ('margin', 'expansion'))
         if page_font is not None:
             state['font_id'] = page_font
@@ -320,9 +327,11 @@ def edit_region(session_id: str, region_id: str, edit: RegionEdit, render: bool 
         if mask_settings_changed:
             storage.refresh_ink(state, region)
         state['revision'] += 1
+        if output_was_current and not image_changed:
+            state['output_revision'] = state['revision']
         storage.save(state)
-        if render:
-            storage.render(state)
+        if render and state['output_revision'] != state['revision']:
+            render_without_ai(state)
         return storage.public(state)
 
 
@@ -336,7 +345,7 @@ def delete_region(session_id: str, region_id: str):
         state['regions'] = [r for r in state['regions'] if r['id'] != region_id]
         state['revision'] += 1
         storage.save(state)
-        storage.render(state)
+        render_without_ai(state)
         return storage.public(state)
 
 
@@ -428,7 +437,7 @@ def rebuild_ink(session_id: str, region_id: str):
         storage.refresh_ink(state, region)
         state['revision'] += 1
         storage.save(state)
-        storage.render(state)
+        render_without_ai(state)
         return storage.public(state)
 
 
@@ -510,6 +519,7 @@ def run_batch(job_id, request):
         job['status'] = 'running'
     failures = []
     previous_context = ''
+    previous_group = None
     for index, session_id in enumerate(job['session_ids']):
         with job_lock:
             job.update(current_session_id=session_id, current_index=index+1)
@@ -520,6 +530,11 @@ def run_batch(job_id, request):
                            progress=round((index + min(.99, max(0, percent))) / len(job['session_ids']), 4))
         try:
             progress('순차 번역 시작', 0)
+            page = storage.load(session_id)
+            group = page.get('folder_root') or page.get('collection_id') or ''
+            if group != previous_group:
+                previous_context = ''
+            previous_group = group
             finished = pipeline.process_page(session_id, request, progress, previous_context, token)
             previous_context = '\n'.join(f"{r['source']} => {r['translation']}" for r in finished['regions'] if r['enabled'] and not is_excluded(finished, r))
             with job_lock:

@@ -171,7 +171,7 @@ function renderEditor() {
     $(id).addEventListener('compositionstart',()=>{textComposing=true;clearTimeout(autoSaveTimer);});
     $(id).addEventListener('compositionend',()=>{textComposing=false;scheduleAutoSave();});
   }
-  $('saveRegion').onclick=()=>guard(async()=>{await saveSelected();notify(selected()?.inpaint_method==='lama'?'설정을 저장했습니다. 미리보기 갱신으로 AI 채우기를 실행하세요.':'대사와 번역 이미지를 저장했습니다.',true);});
+  $('saveRegion').onclick=()=>guard(async()=>{await saveSelected();notify(state.output_revision===state.revision?'대사와 설정을 저장했습니다.':'설정을 저장했습니다. 미리보기 갱신으로 이미지에 반영하세요.',true);});
   $('aiFillPreview').onclick=()=>guard(async()=>{
     if(busy||!selected())return;
     await saveSelected();if(busy||!selected())return;
@@ -191,7 +191,7 @@ function renderEditor() {
   $('undoMask').onclick=()=>guard(undoEdit);
   $('rebuildInk').onclick=()=>guard(async()=>{
     if(busy)return;await saveSelected();if(busy)return;setBusy(true);
-    try{await acceptState(await api(`/api/sessions/${state.id}/regions/${r.id}/rebuild-ink`,{method:'POST'}));await refreshPages();notify('원본의 배경·글자 명암에 맞춰 마스크와 번역 이미지를 갱신했습니다.',true);}
+    try{await acceptState(await api(`/api/sessions/${state.id}/regions/${r.id}/rebuild-ink`,{method:'POST'}));await refreshPages();notify(state.output_revision===state.revision?'글자 마스크와 번역 이미지를 갱신했습니다.':'글자 마스크를 갱신했습니다. 미리보기 갱신으로 AI 채우기를 실행하세요.',true);}
     finally{setBusy(false);}
   });
   $('deleteRegion').onclick=()=>guard(deleteSelected);
@@ -232,7 +232,7 @@ async function runAutoSave(){
     const warning=selected()?.warning||'';
     if($('regionWarning')){$('regionWarning').textContent=warning;$('regionWarning').hidden=!warning;}
     if($('exclusionNotice')){$('exclusionNotice').textContent=selected()?.exclusion_reason||'';$('exclusionNotice').hidden=!selected()?.translation_excluded;}
-    $('saveRegion').textContent=dirty?'수정 저장 · 저장하지 않은 변경':render?'저장됨 · 이미지 반영 완료':'저장됨 · 미리보기 갱신으로 AI 채우기 실행';
+    $('saveRegion').textContent=dirty?'수정 저장 · 저장하지 않은 변경':next.output_revision===next.revision?'저장됨 · 이미지 최신 상태':'저장됨 · 미리보기 갱신 필요';
     await refreshPages();
     if(dirty)scheduleAutoSave();
   })();
@@ -413,7 +413,7 @@ async function undoEdit(){
   clearTimeout(autoSaveTimer);if(autoSavePromise)await autoSavePromise;
   if(dirty){dirty=false;renderEditor();updateControls();notify('저장하지 않은 수정을 되돌렸습니다.',true);return;}
   setBusy(true);
-  try{const restored=await api(`/api/sessions/${state.id}/undo`,{method:'POST'});$('fontSelect').value=restored.font_id||'';localStorage.setItem('manga.font',$('fontSelect').value);await acceptState(restored);await refreshPages();notify(`${restored.undo_label} 작업을 되돌렸습니다. 미리보기를 갱신해 주세요.`,true);}
+  try{const restored=await api(`/api/sessions/${state.id}/undo`,{method:'POST'});$('fontSelect').value=restored.font_id||'';localStorage.setItem('manga.font',$('fontSelect').value);await acceptState(restored);await refreshPages();notify(`${restored.undo_label} 작업을 되돌렸습니다.${restored.output_revision===restored.revision?' 이전 이미지도 복원했습니다.':' 미리보기를 갱신해 주세요.'}`,true);}
   finally{setBusy(false);}
 }
 async function deleteSelected(){
