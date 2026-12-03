@@ -313,9 +313,14 @@ def ocr_crop_groups(state, region):
     original_pixels=np.array(original(state))
     groups=[]
     for x,y,r,b in region['color_text_lines']:
+        line_x, line_y, line_r, line_b = x, y, r, b
         x,y,r,b=max(0,x-3),max(0,y-3),min(original_pixels.shape[1],r+3),min(original_pixels.shape[0],b+3)
         pixels=original_pixels[y:b,x:r]
         seed=color_seed(pixels,region['text_color_hint'])
+        # Padding is for OCR whitespace, not another copy of adjacent glyphs.
+        allowed = np.zeros(seed.shape, bool)
+        allowed[max(0,line_y-y):min(b-y,line_b-y),max(0,line_x-x):min(r-x,line_r-x)] = True
+        seed[~allowed] = 0
         normalized=np.full_like(pixels,255);normalized[seed>0]=0
         # Very wide lines become unreadable when Manga OCR squashes them into
         # its square input. Split at low-ink columns before resizing.

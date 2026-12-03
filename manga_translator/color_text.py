@@ -63,10 +63,13 @@ def detect_color_text(rgb):
 def combine_color_regions(regions, colored):
     for item in colored:
         x,y,r,b=item['text_bbox']
-        def covered(region):
+        def overlap(region):
             ax,ay,ar,ab=region.get('text_bbox') or region['bbox']
             area=max(0,min(r,ar)-max(x,ax))*max(0,min(b,ab)-max(y,ay))
-            return area/max(1,(ar-ax)*(ab-ay))>=.6
-        regions=[region for region in regions if not covered(region)]
+            return area/max(1,(ar-ax)*(ab-ay)),area/max(1,(r-x)*(b-y))
+        # A partial fallback must not replace or duplicate the complete caption.
+        if any(region.get('text_bbox') and overlap(region)[1]>=.9 and overlap(region)[0]<.9 for region in regions):
+            continue
+        regions=[region for region in regions if overlap(region)[0]<.9]
         regions.append(item)
     return regions

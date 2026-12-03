@@ -83,6 +83,7 @@ def sparse_vertical_lines(lines, rgb):
 
 def group_lines(lines, rgb, balloons=None, separate_vertical_lines=False):
     lines=split_vertical_boxes(lines,rgb,separate_vertical_lines)
+    lines=merge_overlapping_lines(lines, balloons)
     lines=sparse_vertical_lines(lines,rgb)
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     parents = list(range(len(lines)))
@@ -141,6 +142,66 @@ def group_lines(lines, rgb, balloons=None, separate_vertical_lines=False):
                        'detection_source':'sparse_text' if all(g.get('detection_source')=='sparse_text' for g in group) else 'text_model',
                        'text_direction':'vertical' if vertical(boxes[0]) else 'horizontal'})
     return blocks
+
+
+def merge_overlapping_lines(lines, balloons=None):
+    """Reunite overlapping views of one text line, never adjacent columns."""
+    result = [dict(line, bbox=list(line['bbox'])) for line in lines]
+    changed = True
+    while changed:
+        changed = False
+        for i, first in enumerate(result):
+            x, y, r, b = first['bbox']
+            vertical = b-y > (r-x)*1.5
+            for j in range(i+1, len(result)):
+                ax, ay, ar, ab = result[j]['bbox']
+                if vertical != (ab-ay > (ar-ax)*1.5):
+                    continue
+                cross = min(r, ar)-max(x, ax) if vertical else min(b, ab)-max(y, ay)
+                cross_sizes = (r-x, ar-ax) if vertical else (b-y, ab-ay)
+                along = min(b, ab)-max(y, ay) if vertical else min(r, ar)-max(x, ax)
+                along_size = min(b-y, ab-ay) if vertical else min(r-x, ar-ax)
+                if cross < max(cross_sizes)*.8 or along < along_size*.25:
+                    continue
+                anchors = [_balloon_anchor(line['bbox'], balloons or []) for line in (first, result[j])]
+                if all(anchor is not None for anchor in anchors) and anchors[0] != anchors[1]:
+                    continue
+                first['bbox'] = [min(x, ax), min(y, ay), max(r, ar), max(b, ab)]
+                first['confidence'] = max(first['confidence'], result[j]['confidence'])
+                result.pop(j)
+                changed = True
+                break
+            if changed:
+                break
+    return result
+
+
+def deduplicate_regions(regions):
+    """Suppress automatic copies by text coordinates, not OCR string equality."""
+    def box(region):
+        return region.get('text_bbox') or region['bbox']
+    def area(region):
+        x, y, r, b = box(region)
+        return (r-x)*(b-y)
+    kept = []
+    for item in sorted(regions, key=area, reverse=True):
+        x, y, r, b = box(item)
+        duplicate = False
+        for other in kept:
+            ax, ay, ar, ab = box(other)
+            intersection = max(0, min(r, ar)-max(x, ax))*max(0, min(b, ab)-max(y, ay))
+            vertical = b-y > (r-x)*1.5
+            if vertical != (ab-ay > (ar-ax)*1.5):
+                continue
+            cross = min(r, ar)-max(x, ax) if vertical else min(b, ab)-max(y, ay)
+            thickness = max(r-x, ar-ax) if vertical else max(b-y, ab-ay)
+            if intersection >= area(item)*.9 and cross >= thickness*.8:
+                duplicate = True
+                break
+        if not duplicate:
+            kept.append(item)
+    kept_ids = {id(item) for item in kept}
+    return [item for item in regions if id(item) in kept_ids]
 
 
 def reconcile_balloons(balloons, blocks, rgb, negative_text=True, min_confidence=.82):

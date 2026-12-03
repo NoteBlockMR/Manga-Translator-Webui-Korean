@@ -10,7 +10,7 @@ from . import config
 from .geometry import refine_bubble, has_bubble_interior
 from . import inpainting
 from .text_evidence import has_text_layout
-from .text_regions import group_lines, reconcile_balloons
+from .text_regions import group_lines, reconcile_balloons, deduplicate_regions
 from .ocr_cleanup import normalize_japanese_ocr
 from .color_text import detect_color_text, combine_color_regions
 from .outlined_text import detect_outlined_vertical
@@ -103,19 +103,21 @@ def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args
                 coords=[max(0,int(x)+ox),max(0,int(y)+oy),min(width,int(np.ceil(r))+ox),min(height,int(np.ceil(b))+oy)]
                 if coords[2]-coords[0]<3 or coords[3]-coords[1]<5:continue
                 if index and ((ox>0 and x<3) or (oy>0 and y<3) or (ex<width and r>ex-ox-3) or (ey<height and b>ey-oy-3)):continue
-                if any(_box_overlap(coords,other['bbox'])>.7 for other in lines):continue
+                if any(_box_overlap(coords,other['bbox'])>.9 for other in lines):continue
                 lines.append({'bbox':coords,'confidence':float(box.conf.item())})
         blocks=group_lines(lines,rgb,kept,separate_vertical_lines)
         regions=reconcile_balloons(kept,blocks,rgb,negative_text,min_confidence=max(.82,confidence))
         if negative_text:
             outlined = detect_outlined_vertical(rgb, lines)
             regions = combine_color_regions(regions, outlined)
-        return combine_color_regions(regions,detect_color_text(rgb))
+        return deduplicate_regions(combine_color_regions(regions,detect_color_text(rgb)))
 
 
 def _box_overlap(a,b):
     x,y,r,bottom=max(a[0],b[0]),max(a[1],b[1]),min(a[2],b[2]),min(a[3],b[3])
-    return max(0,r-x)*max(0,bottom-y)/max(1,min((a[2]-a[0])*(a[3]-a[1]),(b[2]-b[0])*(b[3]-b[1])))
+    intersection = max(0,r-x)*max(0,bottom-y)
+    union = (a[2]-a[0])*(a[3]-a[1])+(b[2]-b[0])*(b[3]-b[1])-intersection
+    return intersection/max(1,union)
 
 
 def _mask_iou(a, b):
