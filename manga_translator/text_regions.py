@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 from .text_evidence import has_text_layout
+from .color_text import distinct_ink
 
 
 def split_vertical_boxes(lines, rgb, force=False):
@@ -188,6 +189,8 @@ def deduplicate_regions(regions):
         x, y, r, b = box(item)
         duplicate = False
         for other in kept:
+            if distinct_ink(item, other):
+                continue
             ax, ay, ar, ab = box(other)
             intersection = max(0, min(r, ar)-max(x, ax))*max(0, min(b, ab)-max(y, ay))
             vertical = b-y > (r-x)*1.5

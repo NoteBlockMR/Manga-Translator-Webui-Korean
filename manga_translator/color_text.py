@@ -4,9 +4,23 @@ import numpy as np
 from .text_evidence import aligned_glyphs
 
 
+def distinct_ink(first, second):
+    """Spatial overlap alone cannot identify duplicate glyphs of different inks."""
+    a = first.get('text_color_hint')
+    b = second.get('text_color_hint')
+    if a is None and first.get('detection_source') == 'outlined_text':
+        a = [255, 255, 255]
+    if b is None and second.get('detection_source') == 'outlined_text':
+        b = [255, 255, 255]
+    return a is not None and b is not None and np.max(np.abs(np.array(a, dtype=float)-np.array(b, dtype=float))) > 80
+
+
 def color_seed(rgb, hint):
     hsv=cv2.cvtColor(rgb,cv2.COLOR_RGB2HSV)
-    hue=int(cv2.cvtColor(np.array([[hint]],np.uint8),cv2.COLOR_RGB2HSV)[0,0,0])
+    hint_hsv=cv2.cvtColor(np.array([[hint]],np.uint8),cv2.COLOR_RGB2HSV)[0,0]
+    if hint_hsv[1]<50 and hint_hsv[2]<128:
+        return ((hsv[:,:,1]<90)&(hsv[:,:,2]<100)).astype(np.uint8)*255
+    hue=int(hint_hsv[0])
     distance=np.abs(hsv[:,:,0].astype(np.int16)-hue)
     distance=np.minimum(distance,180-distance)
     return ((distance<=10)&(hsv[:,:,1]>=90)&(hsv[:,:,2]>=55)).astype(np.uint8)*255
@@ -68,8 +82,8 @@ def combine_color_regions(regions, colored):
             area=max(0,min(r,ar)-max(x,ax))*max(0,min(b,ab)-max(y,ay))
             return area/max(1,(ar-ax)*(ab-ay)),area/max(1,(r-x)*(b-y))
         # A partial fallback must not replace or duplicate the complete caption.
-        if any(region.get('text_bbox') and overlap(region)[1]>=.9 and overlap(region)[0]<.9 for region in regions):
+        if any(not distinct_ink(item, region) and region.get('text_bbox') and overlap(region)[1]>=.9 and overlap(region)[0]<.9 for region in regions):
             continue
-        regions=[region for region in regions if overlap(region)[0]<.9]
+        regions=[region for region in regions if distinct_ink(item, region) or overlap(region)[0]<.9]
         regions.append(item)
     return regions

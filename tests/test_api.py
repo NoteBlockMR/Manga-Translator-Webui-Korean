@@ -93,6 +93,17 @@ def test_new_analysis_inherits_default_text_color_without_changing_existing_regi
     assert result['regions'][0]['text_fill'] == 'solid'
 
 
+def test_long_source_and_translation_can_be_saved_without_four_thousand_character_limit(client):
+    page = create_page(client)
+    base = f"/api/sessions/{page['id']}"
+    region = client.post(base+'/regions', json={'bbox': [20, 20, 200, 250]}).json()['regions'][0]
+    source, translated = '長い本文。'*1000, '긴 본문을 끝까지 보존합니다. '*600
+    response = client.patch(base+f"/regions/{region['id']}", json={'source': source, 'translation': translated})
+    assert response.status_code == 200
+    saved = response.json()['regions'][0]
+    assert saved['source'] == source and saved['translation'] == translated
+
+
 def test_edit_render_download_and_export(client):
     state = create_page(client)
     base = f"/api/sessions/{state['id']}"

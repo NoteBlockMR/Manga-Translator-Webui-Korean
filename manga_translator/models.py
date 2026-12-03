@@ -14,6 +14,7 @@ from .text_regions import group_lines, reconcile_balloons, deduplicate_regions
 from .ocr_cleanup import normalize_japanese_ocr
 from .color_text import detect_color_text, combine_color_regions
 from .outlined_text import detect_outlined_vertical
+from .dark_text import detect_dark_text
 
 MODEL_LOCK = threading.RLock()
 _detector = None
@@ -110,6 +111,7 @@ def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args
         if negative_text:
             outlined = detect_outlined_vertical(rgb, lines)
             regions = combine_color_regions(regions, outlined)
+        regions = combine_color_regions(regions, detect_dark_text(rgb))
         return deduplicate_regions(combine_color_regions(regions,detect_color_text(rgb)))
 
 

@@ -28,7 +28,7 @@ from manga_translator.cancellation import CancelToken, JobCancelled
 from manga_translator.effects import is_excluded, is_effect
 from manga_translator import voice_prompts, comic_archives
 
-app = FastAPI(title='초대형소녀 역식툴', version='0.6.4')
+app = FastAPI(title='초대형소녀 역식툴', version='0.6.5')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -263,8 +263,8 @@ def session(session_id: str):
 
 
 class RegionEdit(BaseModel):
-    source: str | None = Field(default=None, max_length=4000)
-    translation: str | None = Field(default=None, max_length=4000)
+    source: str | None = Field(default=None, max_length=20000)
+    translation: str | None = Field(default=None, max_length=40000)
     enabled: bool | None = None
     margin: int | None = Field(default=None, ge=1, le=16)
     expansion: int | None = Field(default=None, ge=0, le=4)
