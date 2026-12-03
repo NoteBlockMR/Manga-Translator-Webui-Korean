@@ -104,6 +104,13 @@ def test_long_source_and_translation_can_be_saved_without_four_thousand_characte
     assert saved['source'] == source and saved['translation'] == translated
 
 
+def test_runtime_reports_loaded_server_version(client, monkeypatch):
+    monkeypatch.setattr(server.translation, 'available_models', lambda: {'connected': True, 'models': [], 'preferred': ''})
+    response = client.get('/api/status')
+    assert response.status_code == 200
+    assert response.json()['version'] == server.app.version
+
+
 def test_edit_render_download_and_export(client):
     state = create_page(client)
     base = f"/api/sessions/{state['id']}"

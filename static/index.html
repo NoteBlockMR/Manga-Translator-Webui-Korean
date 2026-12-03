@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>초대형소녀 역식툴</title>
-  <link rel="stylesheet" href="/static/style.css?v=0.6.5">
-  <link rel="stylesheet" href="/static/features.css?v=0.6.5">
-  <script src="/static/app.js?v=0.6.5" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=0.6.6">
+  <link rel="stylesheet" href="/static/features.css?v=0.6.6">
+  <script src="/static/app.js?v=0.6.6" defer></script>
 </head>
 <body>
   <header class="header">
@@ -52,6 +52,7 @@
       </div>
       <div class="progress-panel" id="progressPanel" hidden><div><span id="progressText">처리 중</span><b id="progressPercent"></b></div><progress id="progressBar" max="1" value="0"></progress><button id="cancelJobButton" hidden>번역 취소</button><small>취소하면 다음 페이지로 넘어가지 않습니다. 완료된 결과는 보관됩니다. GPU 연산은 안전하게 마칠 때까지 잠시 기다릴 수 있습니다.</small></div>
       <div id="message" class="message" role="status" hidden></div>
+      <div id="serverVersionNotice" class="message" role="status" hidden></div>
       <div class="viewer-shell" id="dropZone">
         <div class="viewer-toolbar">
           <div class="tabs" id="viewTabs"><button data-view="bubble" class="active">말풍선</button><button data-view="ink">지울 글자</button><button data-view="original">원본</button><button data-view="output">번역본</button></div>

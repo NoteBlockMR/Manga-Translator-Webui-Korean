@@ -3,6 +3,7 @@ import cv2
 import numpy as np
 from .text_evidence import has_text_layout
 from .color_text import distinct_ink
+from .enclosed_text import complete_anchor_columns
 
 
 def split_vertical_boxes(lines, rgb, force=False):
@@ -83,6 +84,7 @@ def sparse_vertical_lines(lines, rgb):
 
 
 def group_lines(lines, rgb, balloons=None, separate_vertical_lines=False):
+    lines=complete_anchor_columns(lines, rgb, balloons or [], split_vertical_boxes)
     lines=split_vertical_boxes(lines,rgb,separate_vertical_lines)
     lines=merge_overlapping_lines(lines, balloons)
     lines=sparse_vertical_lines(lines,rgb)
@@ -112,6 +114,8 @@ def group_lines(lines, rgb, balloons=None, separate_vertical_lines=False):
             thickness = min(ar-ax,br-bx) if av else min(ab-ay,bb-by)
             gap = max(ax,bx)-min(ar,br) if av else max(ay,by)-min(ab,bb)
             max_gap=thickness*(.35 if av else .65)
+            if av and anchors[i] is not None and anchors[i] == anchors[j] and (balloons or [])[anchors[i]].get('detection_source') == 'enclosed_text':
+                max_gap = thickness*.85
             if overlap < shorter*.6 or gap > max_gap or gap < -thickness*.5:
                 continue
             if av and abs(ay-by)>max(thickness*1.5,shorter*.2):
@@ -138,9 +142,11 @@ def group_lines(lines, rgb, balloons=None, separate_vertical_lines=False):
     blocks=[]
     for group in grouped.values():
         boxes=[g['bbox'] for g in group]
+        sources = {g.get('detection_source') for g in group}
+        source = next(iter(sources)) if len(sources) == 1 and sources <= {'sparse_text', 'enclosed_text'} else 'text_model'
         blocks.append({'bbox':[min(b[0] for b in boxes),min(b[1] for b in boxes),max(b[2] for b in boxes),max(b[3] for b in boxes)],
                        'confidence':max(g['confidence'] for g in group),
-                       'detection_source':'sparse_text' if all(g.get('detection_source')=='sparse_text' for g in group) else 'text_model',
+                       'detection_source':source,
                        'text_direction':'vertical' if vertical(boxes[0]) else 'horizontal'})
     return blocks
 
@@ -156,13 +162,15 @@ def merge_overlapping_lines(lines, balloons=None):
             vertical = b-y > (r-x)*1.5
             for j in range(i+1, len(result)):
                 ax, ay, ar, ab = result[j]['bbox']
-                if vertical != (ab-ay > (ar-ax)*1.5):
+                intersection = max(0, min(r, ar)-max(x, ax))*max(0, min(b, ab)-max(y, ay))
+                contained = intersection >= min((r-x)*(b-y), (ar-ax)*(ab-ay))*.9
+                if not contained and vertical != (ab-ay > (ar-ax)*1.5):
                     continue
                 cross = min(r, ar)-max(x, ax) if vertical else min(b, ab)-max(y, ay)
                 cross_sizes = (r-x, ar-ax) if vertical else (b-y, ab-ay)
                 along = min(b, ab)-max(y, ay) if vertical else min(r, ar)-max(x, ax)
                 along_size = min(b-y, ab-ay) if vertical else min(r-x, ar-ax)
-                if cross < max(cross_sizes)*.8 or along < along_size*.25:
+                if not contained and (cross < max(cross_sizes)*.8 or along < along_size*.25):
                     continue
                 anchors = [_balloon_anchor(line['bbox'], balloons or []) for line in (first, result[j])]
                 if all(anchor is not None for anchor in anchors) and anchors[0] != anchors[1]:
@@ -193,12 +201,10 @@ def deduplicate_regions(regions):
                 continue
             ax, ay, ar, ab = box(other)
             intersection = max(0, min(r, ar)-max(x, ax))*max(0, min(b, ab)-max(y, ay))
-            vertical = b-y > (r-x)*1.5
-            if vertical != (ab-ay > (ar-ax)*1.5):
-                continue
-            cross = min(r, ar)-max(x, ax) if vertical else min(b, ab)-max(y, ay)
-            thickness = max(r-x, ar-ax) if vertical else max(b-y, ab-ay)
-            if intersection >= area(item)*.9 and cross >= thickness*.8:
+            # A paragraph and one nested column have different widths and can
+            # even have different aspect-ratio directions. Both still contain
+            # exactly the same glyphs in their intersection.
+            if intersection >= area(item)*.9:
                 duplicate = True
                 break
         if not duplicate:

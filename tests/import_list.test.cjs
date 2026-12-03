@@ -75,3 +75,13 @@ test('top color buttons save defaults and apply only to the requested scope',asy
   assert.equal(h.run('styleRequests[1].region_ids'),null);
   assert.equal(h.run('styleRequests[1].text_fill'),'solid');
 });
+
+test('an older running server is identified and the notice clears after restart',async()=>{
+  const h=harness();
+  h.run(`let serverVersion;api=async()=>({version:serverVersion,gpu:'GPU',ollama:{models:[],preferred:'',connected:true}});`);
+  await h.run('refreshStatus()');
+  assert.equal(h.element('serverVersionNotice').hidden,false);
+  assert.match(h.element('serverVersionNotice').textContent,/start.bat/);
+  await h.run('serverVersion=APP_VERSION;refreshStatus()');
+  assert.equal(h.element('serverVersionNotice').hidden,true);
+});

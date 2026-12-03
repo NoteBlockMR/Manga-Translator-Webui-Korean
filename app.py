@@ -28,7 +28,7 @@ from manga_translator.cancellation import CancelToken, JobCancelled
 from manga_translator.effects import is_excluded, is_effect
 from manga_translator import voice_prompts, comic_archives
 
-app = FastAPI(title='초대형소녀 역식툴', version='0.6.5')
+app = FastAPI(title='초대형소녀 역식툴', version='0.6.6')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -93,7 +93,7 @@ def reader_page(session_id: str):
 def status():
     import torch
     gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'
-    return {'gpu': gpu, 'torch': torch.__version__, 'hip': torch.version.hip,
+    return {'version': app.version, 'gpu': gpu, 'torch': torch.__version__, 'hip': torch.version.hip,
             'ollama': translation.available_models()}
 
 

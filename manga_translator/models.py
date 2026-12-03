@@ -15,6 +15,7 @@ from .ocr_cleanup import normalize_japanese_ocr
 from .color_text import detect_color_text, combine_color_regions
 from .outlined_text import detect_outlined_vertical
 from .dark_text import detect_dark_text
+from .enclosed_text import recover_enclosed_anchors
 
 MODEL_LOCK = threading.RLock()
 _detector = None
@@ -106,6 +107,7 @@ def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args
                 if index and ((ox>0 and x<3) or (oy>0 and y<3) or (ex<width and r>ex-ox-3) or (ey<height and b>ey-oy-3)):continue
                 if any(_box_overlap(coords,other['bbox'])>.9 for other in lines):continue
                 lines.append({'bbox':coords,'confidence':float(box.conf.item())})
+        kept += recover_enclosed_anchors(rgb, lines, kept)
         blocks=group_lines(lines,rgb,kept,separate_vertical_lines)
         regions=reconcile_balloons(kept,blocks,rgb,negative_text,min_confidence=max(.82,confidence))
         if negative_text:

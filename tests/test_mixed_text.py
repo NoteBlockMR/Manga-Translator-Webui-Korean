@@ -8,12 +8,13 @@ from manga_translator.color_text import combine_color_regions, detect_color_text
 from manga_translator.config import font_path
 from manga_translator.dark_text import detect_dark_text
 from manga_translator.text_regions import deduplicate_regions
+from scripts.overlap_fixture import fixture_font
 
 
 def mixed_caption():
     image = Image.new('RGB', (1000, 850), '#b9cfdb')
     draw = ImageDraw.Draw(image)
-    font = ImageFont.truetype(font_path(), 24)
+    font = fixture_font(24)
     for x, y, color, rows in [(450, 20, '#d62661', 3), (450, 150, '#111111', 5),
                               (450, 360, '#d62661', 3), (450, 500, '#111111', 4),
                               (20, 650, '#111111', 5)]:

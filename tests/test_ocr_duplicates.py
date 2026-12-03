@@ -94,3 +94,21 @@ def test_color_row_padding_cannot_feed_neighbor_glyphs_to_ocr(tmp_path, monkeypa
     for group in groups:
         pixels = np.array(group[0])
         assert np.all(pixels[:3] == 255) and np.all(pixels[-3:] == 255)
+
+
+@pytest.mark.parametrize('boxes', [
+    [[25, 20, 200, 340], [135, 20, 200, 194], [35, 35, 69, 250]],
+    [[53, 1, 216, 355], [28, 20, 208, 348], [135, 20, 208, 194]],
+])
+def test_nested_column_and_paragraph_boxes_become_one_complete_paragraph(boxes):
+    lines = [{'bbox': box, 'confidence': .95} for box in boxes]
+    merged = merge_overlapping_lines(lines)
+    assert len(merged) == 1
+    assert merged[0]['bbox'] == [min(b[0] for b in boxes), min(b[1] for b in boxes),
+                                  max(b[2] for b in boxes), max(b[3] for b in boxes)]
+
+
+def test_final_dedup_removes_nested_columns_even_when_aspect_directions_differ():
+    paragraph = region([20, 20, 220, 220])
+    column = region([150, 30, 175, 200])
+    assert len(deduplicate_regions([paragraph, column])) == 1

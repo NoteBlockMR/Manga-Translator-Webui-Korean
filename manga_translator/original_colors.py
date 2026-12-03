@@ -30,6 +30,13 @@ def source_colors(rgb, bubble, ink, polarity='auto'):
     stride = max(1, len(xs)//6000)
     xs, ys = xs[::stride], ys[::stride]
     colors = rgb[ys, xs].astype(np.float32)
+    # Antialiasing creates dozens of neutral edge shades around a single ink.
+    # A dominant black/white core is not a spatial multi-colour text palette.
+    neutral = np.max(colors, axis=1)-np.min(colors, axis=1) <= 12
+    endpoint = 0 if float(np.mean(background)) >= 128 else 255
+    cores = neutral & (np.max(np.abs(colors-endpoint), axis=1) <= 16)
+    if np.mean(neutral) >= .95 and np.mean(cores) >= .55:
+        return {'mode': 'solid', 'color': np.median(colors[cores], axis=0), 'summary': '원본 단색 추정'}
     x = (xs-xs.min())/max(1, int(xs.max()-xs.min()))
     y = (ys-ys.min())/max(1, int(ys.max()-ys.min()))
     median = np.median(colors, axis=0)
