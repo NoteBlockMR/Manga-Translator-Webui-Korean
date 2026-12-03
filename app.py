@@ -28,7 +28,7 @@ from manga_translator.cancellation import CancelToken, JobCancelled
 from manga_translator.effects import is_excluded, is_effect
 from manga_translator import voice_prompts, comic_archives
 
-app = FastAPI(title='초대형소녀 역식툴', version='0.5.1')
+app = FastAPI(title='초대형소녀 역식툴', version='0.5.2')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -282,6 +282,7 @@ class RegionEdit(BaseModel):
     effect_note: str | None = Field(default=None, max_length=1000)
     inpaint_method: Literal['telea', 'lama'] | None = None
     erase_only: bool | None = None
+    ink_mode: Literal['auto', 'dark_on_light', 'light_on_dark'] | None = None
 
 
 @app.patch('/api/sessions/{session_id}/regions/{region_id}')
@@ -315,10 +316,10 @@ def edit_region(session_id: str, region_id: str, edit: RegionEdit, render: bool 
         storage.snapshot_edit(state, region, '대사·영역 설정 수정')
         image_fields = {'source', 'translation', 'enabled', 'margin', 'expansion', 'max_font', 'font_id',
                         'text_kind', 'text_fill', 'color_start', 'color_end', 'gradient_direction',
-                        'writing_mode', 'inpaint_method', 'erase_only'}
-        image_changed = font_changed or any(key in image_fields and region.get(key) != value for key, value in changes.items())
+                        'writing_mode', 'inpaint_method', 'erase_only', 'ink_mode'}
+        image_changed = font_changed or any(key in image_fields and region.get(key, 'auto' if key == 'ink_mode' else None) != value for key, value in changes.items())
         output_was_current = state['output_revision'] == state['revision']
-        mask_settings_changed = any(key in changes and region.get(key) != changes[key] for key in ('margin', 'expansion'))
+        mask_settings_changed = any(key in changes and region.get(key, 'auto' if key == 'ink_mode' else None) != changes[key] for key in ('margin', 'expansion', 'ink_mode'))
         if page_font is not None:
             state['font_id'] = page_font
         if 'source' in changes and changes['source'] != region['source'] and changes.get('effect_note', region.get('effect_note', '')) == region.get('effect_note', ''):

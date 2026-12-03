@@ -77,7 +77,7 @@ def output_path(state):
     return path / 'translated.png'
 
 
-def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, detection_source='model'):
+def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, detection_source='model', ink_mode='auto'):
     image = original(state)
     x1, y1, x2, y2 = bbox
     crop = np.asarray(image)[y1:y2, x1:x2]
@@ -88,10 +88,10 @@ def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, 
               'personality_id': '', 'nsfw_id': '', 'text_fill': 'auto',
               'color_start': '#ff4d8d', 'color_end': '#7856ff', 'gradient_direction': 'down',
               'writing_mode': 'horizontal', 'speaker': '', 'effect_note': ''}
-    region.update(inpaint_method='telea', erase_only=False)
+    region.update(inpaint_method='telea', erase_only=False, ink_mode=ink_mode)
     Image.fromarray(bubble).save(mask_path(state, region))
-    ink = extract_ink(crop, bubble)
-    region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble) else 'dark_on_light'
+    ink = extract_ink(crop, bubble, polarity=ink_mode)
+    region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble, ink_mode) else 'dark_on_light'
     Image.fromarray(ink).save(mask_path(state, region, 'ink'))
     image.crop(bbox).save(mask_path(state, region, 'crop'))
     state['regions'].append(region)
@@ -101,8 +101,9 @@ def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, 
 def refresh_ink(state, region):
     crop = np.array(original(state).crop(region['bbox']))
     bubble = mask(state, region)
-    ink = extract_ink(crop, bubble, region['margin'], region['expansion'])
-    region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble) else 'dark_on_light'
+    ink_mode = region.get('ink_mode', 'auto')
+    ink = extract_ink(crop, bubble, region['margin'], region['expansion'], polarity=ink_mode)
+    region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble, ink_mode) else 'dark_on_light'
     region['ink_manual'] = False
     Image.fromarray(ink).save(mask_path(state, region, 'ink'))
 
@@ -217,7 +218,7 @@ def ocr_crop(state, region):
     if len(xs) < 8:
         return None
     bubble = mask(state, region)
-    if dark_background(crop, bubble):
+    if dark_background(crop, bubble, region.get('ink_mode', 'auto')):
         crop = 255-crop
     crop[bubble == 0] = 255
     padding = 5
@@ -267,7 +268,8 @@ def render(state, progress=lambda message: None, cancel_token=None):
                                        writing_mode=region.get('writing_mode', 'horizontal'),
                                        reference_rgb=original_pixels[y1:y2, x1:x2],
                                        inpaint_method=region.get('inpaint_method', 'telea'),
-                                       erase_only=region.get('erase_only', False), fill_progress=progress, cancel_token=cancel_token)
+                                       erase_only=region.get('erase_only', False), fill_progress=progress, cancel_token=cancel_token,
+                                       polarity=region.get('ink_mode', 'auto'))
         output[y1:y2, x1:x2] = crop
         region['warning'] = warning
     if cancel_token:

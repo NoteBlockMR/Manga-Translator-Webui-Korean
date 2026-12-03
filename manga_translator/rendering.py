@@ -78,7 +78,7 @@ def apply_text_fill(rgba, mode, start, end, direction):
     return rgba
 
 
-def erase_region(rgb, bubble, ink, margin, method, progress, cancel_token):
+def erase_region(rgb, bubble, ink, margin, method, progress, cancel_token, polarity='auto'):
     safe = safe_mask(bubble, margin)
     erase = ((ink > 0) & (safe > 0)).astype(np.uint8)*255
     if cancel_token:
@@ -89,7 +89,7 @@ def erase_region(rgb, bubble, ink, margin, method, progress, cancel_token):
         return inpainting.fill(rgb, erase, progress, cancel_token)
     if method != 'telea':
         raise ValueError('지원하지 않는 글자 지우기 방식입니다.')
-    inverted = dark_background(rgb, bubble)
+    inverted = dark_background(rgb, bubble, polarity)
     working = 255-rgb if inverted else rgb
     cleaned = cv2.inpaint(working, erase, 3, cv2.INPAINT_TELEA)
     if inverted:
@@ -101,11 +101,11 @@ def erase_region(rgb, bubble, ink, margin, method, progress, cancel_token):
 def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
                    text_fill='auto', color_start='#ff4d8d', color_end='#7856ff', gradient_direction='down',
                    writing_mode='horizontal', reference_rgb=None, inpaint_method='telea', erase_only=False,
-                   fill_progress=lambda message: None, cancel_token=None):
+                   fill_progress=lambda message: None, cancel_token=None, polarity='auto'):
     """Erase only selected ink, then place complete text inside a safe rectangle."""
     safe = safe_mask(bubble, margin)
     if erase_only:
-        return erase_region(rgb, bubble, ink, margin, inpaint_method, fill_progress, cancel_token)
+        return erase_region(rgb, bubble, ink, margin, inpaint_method, fill_progress, cancel_token, polarity)
     rect = largest_rectangle(safe)
     if not rect or not text.strip():
         return rgb.copy(), '배치할 번역문이나 충분한 내부 공간이 없습니다.'
@@ -136,12 +136,12 @@ def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
     if selected is None:
         return rgb.copy(), '번역문이 너무 길어 배치하지 못했습니다. 문장을 줄이거나 영역을 조정하세요.'
     font, lines, line_height, size = selected
-    cleaned, fill_warning = erase_region(rgb, bubble, ink, margin, inpaint_method, fill_progress, cancel_token)
+    cleaned, fill_warning = erase_region(rgb, bubble, ink, margin, inpaint_method, fill_progress, cancel_token, polarity)
     layer = Image.new('RGBA', (rgb.shape[1], rgb.shape[0]))
     draw = ImageDraw.Draw(layer)
     top = y1 + (y2-y1-len(lines)*line_height) / 2
     reference = rgb if reference_rgb is None else reference_rgb
-    foreground = (*text_color(reference, bubble, ink), 255)
+    foreground = (*text_color(reference, bubble, ink, polarity), 255)
     if writing_mode == 'vertical':
         right = x1 + (x2-x1+len(lines)*line_height)/2
         for column, line in enumerate(lines):
@@ -154,7 +154,7 @@ def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
         for index, line in enumerate(lines):
             left = x1 + (x2-x1-font.getlength(line)) / 2
             draw.text((left, top + index*line_height), line, font=font, fill=foreground)
-    style = source_colors(reference, bubble, ink) if text_fill == 'auto' else None
+    style = source_colors(reference, bubble, ink, polarity) if text_fill == 'auto' else None
     rgba = apply_source_colors(np.array(layer), style) if style else apply_text_fill(np.array(layer), text_fill, color_start, color_end, gradient_direction)
     alpha = rgba[:, :, 3].astype(np.float32) / 255
     alpha[safe == 0] = 0

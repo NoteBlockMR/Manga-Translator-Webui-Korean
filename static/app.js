@@ -152,6 +152,8 @@ function renderEditor() {
     <button id="aiFillPreview">선택 영역 AI 지우기 미리보기</button>
     <p class="help">최초 사용 시 모델을 다운로드합니다. AI 방식은 수정 저장 후 미리보기 갱신으로 실행하세요. 번역을 표시하려면 글자만 지우기를 해제하세요. 번역 포함·효과음 제외 설정을 따릅니다.</p>
     <div class="mask-options"><label>테두리 보호 (px)<input id="marginInput" type="number" min="1" max="16" value="${r.margin}"></label><label>글자 확장 (px)<input id="expansionInput" type="number" min="0" max="4" value="${r.expansion}"></label></div>
+    <label for="inkMode">글자 · 배경 명암</label><select id="inkMode"><option value="auto" ${!r.ink_mode||r.ink_mode==='auto'?'selected':''}>자동 · 중앙부 기준</option><option value="dark_on_light" ${r.ink_mode==='dark_on_light'?'selected':''}>밝은 배경 · 검은 글자</option><option value="light_on_dark" ${r.ink_mode==='light_on_dark'?'selected':''}>검은 배경 · 흰 글자</option></select>
+    <p class="help">현재 마스크 판별: <span id="inkPolarityLabel">${r.ink_polarity==='light_on_dark'?'검은 배경 · 밝은 글자':'밝은 배경 · 어두운 글자'}</span>. 명암을 바꾸고 저장하면 글자 마스크를 다시 계산합니다. 직접 칠한 마스크도 교체되며 Ctrl+Z로 복구할 수 있습니다. OCR도 다시 실행하세요.</p>
     <label>최대 글자 크기 (자동 맞춤)<input id="fontInput" type="number" min="10" max="80" value="${r.max_font}"></label>
     <label for="writingMode">글자 배치</label><select id="writingMode"><option value="horizontal" ${r.writing_mode!=='vertical'?'selected':''}>가로쓰기</option><option value="vertical" ${r.writing_mode==='vertical'?'selected':''}>세로쓰기 · 오른쪽 열부터</option></select>
     <label for="regionFont">이 말풍선 폰트</label><select id="regionFont"><option value="">페이지 폰트 사용</option>${fontItems.map(f=>`<option value="${escapeHtml(f.id)}" ${r.font_id===f.id?'selected':''}>${escapeHtml(f.name)}</option>`).join('')}</select>
@@ -211,7 +213,7 @@ function editorValues(){
     personality_id:$('regionPersonality').value,nsfw_id:$('regionNsfw').value,
     text_fill:$('textFill').value,color_start:$('colorStart').value,color_end:$('colorEnd').value,gradient_direction:$('gradientDirection').value,
     writing_mode:$('writingMode').value,speaker:$('speakerName').value,effect_note:$('effectNote').value,
-    inpaint_method:$('inpaintMethod').value,erase_only:$('eraseOnly').checked};
+    inpaint_method:$('inpaintMethod').value,erase_only:$('eraseOnly').checked,ink_mode:$('inkMode').value};
 }
 function scheduleAutoSave(){
   clearTimeout(autoSaveTimer);if(textComposing)return;autoSaveTimer=setTimeout(()=>guard(runAutoSave),1000);
@@ -229,6 +231,7 @@ async function runAutoSave(){
     if(next.output_url){view='output';setActiveView();}
     await acceptState(next,false,{keepEditor:true});
     if($('effectNote').value===values.effect_note&&$('sourceText').value===values.source)$('effectNote').value=selected()?.effect_note||'';
+    $('inkPolarityLabel').textContent=selected()?.ink_polarity==='light_on_dark'?'검은 배경 · 밝은 글자':'밝은 배경 · 어두운 글자';
     const warning=selected()?.warning||'';
     if($('regionWarning')){$('regionWarning').textContent=warning;$('regionWarning').hidden=!warning;}
     if($('exclusionNotice')){$('exclusionNotice').textContent=selected()?.exclusion_reason||'';$('exclusionNotice').hidden=!selected()?.translation_excluded;}

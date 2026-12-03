@@ -8,7 +8,7 @@ DIRECTIONS = {'right': (1, 0), 'down_right': (1, 1), 'down': (0, 1),
               'up': (0, -1), 'up_right': (1, -1)}
 
 
-def source_colors(rgb, bubble, ink):
+def source_colors(rgb, bubble, ink, polarity='auto'):
     safe = safe_mask(bubble) > 0
     background_pixels = rgb[safe & (ink == 0)]
     background = np.median(background_pixels, axis=0) if len(background_pixels) >= 10 else np.median(rgb[safe], axis=0) if np.any(safe) else np.array([255]*3)
@@ -24,7 +24,7 @@ def source_colors(rgb, bubble, ink):
         if len(values):
             selected &= delta >= np.percentile(values, 45)
     ys, xs = np.nonzero(selected)
-    fallback = np.array(text_color(rgb, bubble, ink), dtype=np.float32)
+    fallback = np.array(text_color(rgb, bubble, ink, polarity), dtype=np.float32)
     if len(xs) < 18:
         return {'mode': 'solid', 'color': fallback, 'summary': '표본 부족 · 원본 단색 유지'}
     stride = max(1, len(xs)//6000)

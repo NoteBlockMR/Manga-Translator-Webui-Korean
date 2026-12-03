@@ -10,6 +10,7 @@ from . import config
 from .geometry import refine_bubble, has_bubble_interior
 from .negative_text import detect_negative_text, merge_negative_candidates
 from . import inpainting
+from .text_evidence import has_text_layout
 
 MODEL_LOCK = threading.RLock()
 _detector = None
@@ -73,6 +74,8 @@ def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args
                 crop = rgb[y1:y2, x1:x2]
                 mask, refined = refine_bubble(crop, mask)
                 if not has_bubble_interior(crop, mask):
+                    continue
+                if not has_text_layout(crop, mask, float(box.conf.item())):
                     continue
                 candidates.append({'bbox': [x1, y1, x2, y2], 'bubble': mask,
                                    'confidence': float(box.conf.item()), 'refined': refined})

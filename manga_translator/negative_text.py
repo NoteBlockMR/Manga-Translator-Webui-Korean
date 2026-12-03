@@ -1,94 +1,72 @@
-"""Find white text blocks inside broad dark narration/burst backgrounds."""
+"""Find aligned white glyphs with dark surrounds independently of balloon edges."""
 import cv2
 import numpy as np
-
-from .geometry import dark_background, fill_holes
+from .text_evidence import aligned_glyphs
 
 
 def _tile_candidates(rgb, offset):
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     height, width = gray.shape
-    radius = max(2, min(5, round(min(height, width)/450)))
-    dark = (gray < 90).astype(np.uint8) * 255
-    dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
-    dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN,
-                            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*radius+1,)*2))
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(dark, 8)
-    components = sorted(range(1, count), key=lambda i: -stats[i, cv2.CC_STAT_AREA])[:80]
+    white = (gray >= 185).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(white, 8)
+    maximum = min(160, max(16, min(height, width)*.16))
+    glyphs = []
+    for index in range(1, count):
+        x, y, w, h, area = map(int, stats[index])
+        if h < 3 or w < 1 or area < 3 or max(w, h) > maximum or not .08 <= w/h <= 4:
+            continue
+        if not .04 <= area/(w*h) <= .86:
+            continue
+        pad = max(3, round(max(w, h)*.6))
+        surround = gray[max(0, y-pad):min(height, y+h+pad), max(0, x-pad):min(width, x+w+pad)]
+        if np.mean(surround < 110) < .68:
+            continue
+        glyphs.append((index, x, y, w, h))
     result = []
-    for component in components:
-        bx, by, bw, bh, area = map(int, stats[component])
-        if area < max(128, height*width*.00008) or min(bw, bh) < 18:
+    for scale in (4, 8, 16, 32, 64):
+        selected = [g for g in glyphs if scale*.7 <= max(g[3], g[4]) <= scale*2.5]
+        if len(selected) < 5:
             continue
-        crop = rgb[by:by+bh, bx:bx+bw]
-        body = fill_holes((labels[by:by+bh, bx:bx+bw] == component).astype(np.uint8)*255)
-        if not dark_background(crop, body):
-            continue
-        protected = cv2.erode(body, np.ones((3, 3), np.uint8))
-        white = ((gray[by:by+bh, bx:bx+bw] >= 180) & (protected > 0)).astype(np.uint8)
-        glyph_count, glyph_labels, glyph_stats, _ = cv2.connectedComponentsWithStats(white, 8)
-        maximum = min(160, max(14, min(bw, bh)*.45))
-        glyphs = []
         retained = np.zeros_like(white)
-        for glyph in range(1, glyph_count):
-            x, y, w, h, pixels = map(int, glyph_stats[glyph])
-            if not (h >= 3 and w >= 1 and h <= maximum and w <= maximum*1.5):
-                continue
-            if not (2 <= pixels <= min(area*.05, maximum*maximum*.8)) or not .05 <= w/h <= 4:
-                continue
-            retained[y:y+h, x:x+w][glyph_labels[y:y+h, x:x+w] == glyph] = 255
-            glyphs.append((x, y, w, h, pixels))
-        if len(glyphs) < 5:
-            continue
-        char_height = max(5, float(np.percentile([g[3] for g in glyphs], 75)))
-        join = max(5, min(49, round(char_height*1.4)))
+        for index, x, y, w, h in selected:
+            roi = retained[y:y+h, x:x+w]
+            roi[labels[y:y+h, x:x+w] == index] = 255
+        join = max(3, min(97, round(scale*1.5)))
         grouped = cv2.dilate(retained, np.ones((join, join), np.uint8))
-        _, groups, _, _ = cv2.connectedComponentsWithStats(grouped, 8)
-        members = {}
-        for glyph in glyphs:
-            x, y, w, h, _ = glyph
-            ids = groups[y:y+h, x:x+w].ravel()
-            ids = ids[ids > 0]
-            if not len(ids):
+        group_count, groups, group_stats, _ = cv2.connectedComponentsWithStats(grouped, 8)
+        for group in range(1, group_count):
+            x, y, w, h, _ = map(int, group_stats[group])
+            ink = retained[y:y+h, x:x+w].copy()
+            ink[groups[y:y+h, x:x+w] != group] = 0
+            if not aligned_glyphs(ink, minimum=3):
                 continue
-            values, counts = np.unique(ids, return_counts=True)
-            group = int(values[np.argmax(counts)])
-            members.setdefault(group, []).append(glyph)
-        for group in members.values():
-            if len(group) < 5 or sum(g[4] for g in group) < 24:
+            yy, xx = np.nonzero(ink)
+            if len(xx) < 30:
                 continue
-            x1, y1 = min(g[0] for g in group), min(g[1] for g in group)
-            x2, y2 = max(g[0]+g[2] for g in group), max(g[1]+g[3] for g in group)
-            if max(x2-x1, y2-y1) < char_height*2.5:
-                continue
-            density = sum(g[4] for g in group)/max(1, (x2-x1)*(y2-y1))
-            if not .015 <= density <= .45:
-                continue
-            pad = max(5, round(char_height*.7))
-            x1, y1, x2, y2 = max(0, x1-pad), max(0, y1-pad), min(bw, x2+pad), min(bh, y2+pad)
-            mask = body[y1:y2, x1:x2].copy()
-            if np.count_nonzero(mask) < mask.size*.7:
+            pad = max(5, round(scale*.55))
+            x1, y1 = max(0, x+int(xx.min())-pad), max(0, y+int(yy.min())-pad)
+            x2, y2 = min(width, x+int(xx.max())+pad+1), min(height, y+int(yy.max())+pad+1)
+            patch = gray[y1:y2, x1:x2]
+            if np.mean(patch < 110) < .65 or np.mean(patch >= 185) > .3:
                 continue
             ox, oy = offset
-            result.append({'bbox': [ox+bx+x1, oy+by+y1, ox+bx+x2, oy+by+y2],
-                           'bubble': mask, 'confidence': 0., 'refined': False,
-                           'detection_source': 'negative_text'})
+            result.append({'bbox': [ox+x1, oy+y1, ox+x2, oy+y2],
+                           'bubble': np.full(patch.shape, 255, np.uint8),
+                           'confidence': 0., 'refined': False, 'detection_source': 'negative_text',
+                           'ink_mode': 'light_on_dark'})
     return result
 
 
 def detect_negative_text(rgb, progress=lambda *args: None):
     height, width = rgb.shape[:2]
-    if height*width <= 6_000_000:
-        progress('검은 배경의 흰 글자 보완 감지', .4)
-        return _tile_candidates(rgb, (0, 0))
     tile, step = 1536, 1280
     xs = sorted(set(range(0, max(1, width-tile+1), step)) | {max(0, width-tile)})
     ys = sorted(set(range(0, max(1, height-tile+1), step)) | {max(0, height-tile)})
     results = []
     for index, (y, x) in enumerate((y, x) for y in ys for x in xs):
-        progress(f'흰 글자 보완 감지 {index+1}/{len(xs)*len(ys)}', .4)
+        progress(f'흰 글자 배열 보완 감지 {index+1}/{len(xs)*len(ys)}', .4)
         results.extend(_tile_candidates(rgb[y:y+tile, x:x+tile], (x, y)))
-    return results
+    return merge_negative_candidates([], results)
 
 
 def coverage(a, b):
@@ -105,10 +83,8 @@ def coverage(a, b):
 def merge_negative_candidates(existing, supplements):
     kept = list(existing)
     for supplement in sorted(supplements, key=lambda item: -np.count_nonzero(item['bubble'])):
-        if any(coverage(supplement, other) >= .9 for other in kept):
+        if any(coverage(supplement, other) >= .85 for other in kept):
             continue
-        # Replace a model's partial text selection when the supplement contains
-        # it and also captures the rest of the coherent dark-background block.
         kept = [other for other in kept if coverage(other, supplement) < .85]
         kept.append(supplement)
     return kept

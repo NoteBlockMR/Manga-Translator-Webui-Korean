@@ -10,26 +10,36 @@ def fill_holes(mask):
     return result
 
 
-def dark_background(rgb, mask):
+def dark_background(rgb, mask, polarity='auto'):
     """Infer polarity from the dominant protected interior, not its outline."""
+    if polarity in ('light_on_dark', 'dark_on_light'):
+        return polarity == 'light_on_dark'
     interior = cv2.erode((mask > 0).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     if np.count_nonzero(interior) < 20:
         interior = mask > 0
     if not np.any(interior):
         return False
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    return bool(np.median(gray[interior]) < 128)
+    ys, xs = np.nonzero(interior)
+    x1, x2, y1, y2 = int(xs.min()), int(xs.max())+1, int(ys.min()), int(ys.max())+1
+    center = np.zeros_like(interior)
+    dx, dy = (x2-x1)//5, (y2-y1)//5
+    center[y1+dy:y2-dy, x1+dx:x2-dx] = True
+    core = center & interior
+    # Rays and artwork around a narration block must not dominate its polarity.
+    samples = core if np.count_nonzero(core) >= 20 else interior
+    return bool(np.median(gray[samples]) < 128)
 
 
-def normalized_gray(rgb, mask):
+def normalized_gray(rgb, mask, polarity='auto'):
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    return 255-gray if dark_background(rgb, mask) else gray
+    return 255-gray if dark_background(rgb, mask, polarity) else gray
 
 
-def text_color(rgb, bubble, ink):
+def text_color(rgb, bubble, ink, polarity='auto'):
     """Sample the original high-contrast glyph cores, excluding expanded ink."""
-    inverted = dark_background(rgb, bubble)
-    gray = normalized_gray(rgb, bubble)
+    inverted = dark_background(rgb, bubble, polarity)
+    gray = normalized_gray(rgb, bubble, polarity)
     interior = safe_mask(bubble) > 0
     fallback = (245, 245, 245) if inverted else (20, 22, 28)
     if not np.any(interior):
@@ -101,12 +111,12 @@ def has_bubble_interior(rgb, mask):
     return bool(clearance.max() >= max(2.2, required) and np.count_nonzero(clearance >= required) >= area * .12)
 
 
-def extract_ink(rgb, bubble, margin=3, expansion=1):
+def extract_ink(rgb, bubble, margin=3, expansion=1, polarity='auto'):
     """Select contrasting ink in either polarity, excluding attached outlines."""
     safe = safe_mask(bubble, margin)
     if np.count_nonzero(safe) < 20:
         return np.zeros_like(bubble)
-    gray = normalized_gray(rgb, bubble)
+    gray = normalized_gray(rgb, bubble, polarity)
     ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
                                 cv2.THRESH_BINARY_INV, 35, 12)
     ink[safe == 0] = 0

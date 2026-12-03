@@ -120,7 +120,7 @@ def run(args, source, output, checkpoint, files):
         raise ValueError('설치된 Ollama 모델이 없습니다. --model에 설치된 모델명을 지정하세요.')
     glossary = args.glossary.read_text(encoding='utf-8') if args.glossary else ''
     analysis_key = fingerprint([args.size, args.confidence, not args.no_tiles, config.BUBBLE_REVISION,
-                                config.OCR_REVISION, not args.no_negative_text, 'negative-text-fallback-v3'])
+                                config.OCR_REVISION, not args.no_negative_text, 'aligned-text-polarity-v4'])
     voice_prompts.instructions(args.personality_id, args.nsfw_id)
     translation_key = fingerprint([model, glossary, args.style, args.tone, args.context_note, not args.include_effects,
                                    args.personality_id, args.nsfw_id, voice_prompts.DATA, args.explain_effects, 'reader-colors-v2'])
