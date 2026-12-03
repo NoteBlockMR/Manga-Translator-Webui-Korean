@@ -168,3 +168,61 @@ def test_left_and_right_vertical_regions_are_translated_individually(tmp_path,mo
     result=pipeline.process_page(state['id'],request,lambda *args:None)
     assert inputs==['左の文章','右の文章']
     assert [r['translation'] for r in result['regions']]==['왼쪽 문장','오른쪽 문장']
+
+
+@pytest.mark.parametrize('negative',[False,True])
+def test_detector_box_containing_both_vertical_columns_is_split(negative):
+    from PIL import ImageDraw,ImageFont
+    from manga_translator.config import font_path
+    image=Image.new('RGB',(180,200),'white');draw=ImageDraw.Draw(image)
+    font=ImageFont.truetype(font_path(),22)
+    for x in (25,115):
+        for row,char in enumerate('가나다라'):draw.text((x,25+row*30),char,font=font,fill='black')
+    rgb=np.array(image)
+    if negative:rgb=255-rgb
+    # Its width makes this merged box look horizontal to the old aspect-ratio test.
+    fused=[{'bbox':[15,15,155,170],'confidence':.95}]
+    assert len(group_lines(fused,rgb,separate_vertical_lines=True))==2
+    assert len(group_lines(fused,rgb))==2
+
+
+def test_separated_vertical_masks_never_overlap_after_padding():
+    rgb=np.full((180,100,3),255,np.uint8)
+    lines=[{'bbox':[20,20,40,140],'confidence':.95},{'bbox':[44,20,64,140],'confidence':.95}]
+    blocks=group_lines(lines,rgb,separate_vertical_lines=True)
+    common={'bbox':[0,0,100,180],'bubble':np.full((180,100),255,np.uint8)}
+    regions=reconcile_balloons([common],blocks,rgb)
+    assert len(regions)==2
+    masks=[]
+    for region in regions:
+        mask=np.zeros((180,100),bool);x,y,r,b=region['bbox'];mask[y:b,x:r]=region['bubble']>0;masks.append(mask)
+    assert not np.any(masks[0]&masks[1])
+
+
+@pytest.mark.parametrize('negative',[False,True])
+def test_sparse_page_recovers_short_column_missing_from_model(negative):
+    from PIL import ImageDraw,ImageFont
+    from manga_translator.config import font_path
+    image=Image.new('RGB',(600,260),'white');draw=ImageDraw.Draw(image);font=ImageFont.truetype(font_path(),22)
+    for x,text in [(25,'가나다라마바'),(550,'나다라')]:
+        for row,char in enumerate(text):draw.text((x,25+row*32),char,font=font,fill='black')
+    rgb=np.array(image)
+    if negative:rgb=255-rgb
+    left_only=[{'bbox':[20,20,60,230],'confidence':.95}]
+    blocks=group_lines(left_only,rgb)
+    assert len(blocks)==2
+    assert len([b for b in blocks if b['detection_source']=='sparse_text'])==1
+    assert len(reconcile_balloons([],blocks,rgb))==2
+
+
+def test_ocr_padding_cannot_reintroduce_neighbor_column(tmp_path,monkeypatch):
+    from PIL import ImageDraw
+    monkeypatch.setattr(storage,'DATA',tmp_path)
+    image=Image.new('RGB',(110,180),'white');draw=ImageDraw.Draw(image)
+    draw.rectangle((21,40,39,55),fill='black')
+    draw.rectangle((44,30,54,130),fill='black')
+    state=storage.create(image,'ocr_isolation.png')
+    region=storage.add_region(state,[0,0,110,180],np.full((180,110),255,np.uint8),text_bbox=[20,35,40,60])
+    crop=np.array(storage.ocr_crop(state,region))
+    assert np.any(crop==0)
+    assert np.all(crop[:,-2:]==255)

@@ -252,6 +252,11 @@ def ocr_crop(state, region):
     elif dark_background(crop, bubble, region.get('ink_mode', 'auto')):
         crop = 255-crop
     crop[bubble == 0] = 255
+    if region.get('text_bbox'):
+        x,y,_,_=region['bbox'];tx,ty,tr,tb=region['text_bbox']
+        allowed=np.zeros(crop.shape[:2],bool)
+        allowed[max(0,ty-y-2):min(crop.shape[0],tb-y+2),max(0,tx-x-2):min(crop.shape[1],tr-x+2)]=True
+        crop[~allowed]=255
     padding = 5
     return Image.fromarray(crop).crop((max(0, int(xs.min())-padding), max(0, int(ys.min())-padding),
                                       min(crop.shape[1], int(xs.max())+padding+1),

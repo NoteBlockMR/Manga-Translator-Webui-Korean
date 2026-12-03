@@ -1,6 +1,54 @@
 """Group learned text-line boxes without joining separate dialogue balloons."""
 import cv2
 import numpy as np
+from .text_evidence import has_text_layout
+
+
+def split_vertical_boxes(lines, rgb, force=False):
+    """Split columns already fused into one detector box before line grouping."""
+    gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY)
+    result=[]
+    for line in lines:
+        x,y,r,b=line['bbox'];patch=gray[y:b,x:r]
+        if not patch.size:continue
+        dark=np.median(patch)<128
+        background=float(np.percentile(patch,25 if dark else 75))
+        ink=(patch>background+40) if dark else (patch<background-40)
+        count,labels,stats,_=cv2.connectedComponentsWithStats(ink.astype(np.uint8),8)
+        clean=np.zeros_like(ink);sizes=[]
+        for i in range(1,count):
+            cx,cy,w,h,area=map(int,stats[i])
+            if area<2 or (h>patch.shape[0]*.8 and w<=2) or (w>patch.shape[1]*.8 and h<=2):continue
+            roi=clean[cy:cy+h,cx:cx+w]
+            roi[labels[cy:cy+h,cx:cx+w]==i]=True
+            sizes.append(max(w,h))
+        if not sizes:result.append(line);continue
+        size=max(4,float(np.percentile(sizes,65)))
+        active=np.sum(clean,axis=0)>=2
+        spans=[];start=None
+        for col,on in enumerate(np.r_[active,False]):
+            if on and start is None:start=col
+            if not on and start is not None:spans.append([start,col]);start=None
+        gap_limit=max(2,round(size*(.18 if force else .65)))
+        bands=[]
+        for left,right in spans:
+            if bands and left-bands[-1][1]<gap_limit:bands[-1][1]=right
+            else:bands.append([left,right])
+        # Rejoin narrow disconnected radicals of one glyph.
+        merged=[]
+        for left,right in bands:
+            if merged and (right-left<size*.4 or merged[-1][1]-merged[-1][0]<size*.4):merged[-1][1]=right
+            else:merged.append([left,right])
+        boxes=[]
+        for left,right in merged:
+            yy,_=np.nonzero(clean[:,left:right])
+            if not len(yy):continue
+            top,bottom=int(yy.min()),int(yy.max())+1
+            if bottom-top<max(size*1.5,(right-left)*1.4):boxes=[];break
+            boxes.append([x+left,y+top,x+right,y+bottom])
+        if len(boxes)<2:result.append(line);continue
+        for box in boxes:result.append({**line,'bbox':box,'text_direction':'vertical'})
+    return result
 
 
 def _balloon_anchor(box, balloons):
@@ -15,7 +63,27 @@ def _balloon_anchor(box, balloons):
     return best
 
 
+def sparse_vertical_lines(lines, rgb):
+    """Recover isolated columns on almost-uniform pages without model scores."""
+    gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY)
+    if max(np.mean(gray>=240),np.mean(gray<=15))<.9:return lines
+    height,width=gray.shape
+    columns=split_vertical_boxes([{'bbox':[0,0,width,height],'confidence':0.}],rgb,True)
+    if len(columns)<2:return lines
+    result=list(lines)
+    for column in columns:
+        x,y,r,b=column['bbox']
+        if any(max(0,min(r,a['bbox'][2])-max(x,a['bbox'][0]))*max(0,min(b,a['bbox'][3])-max(y,a['bbox'][1]))/max(1,(r-x)*(b-y))>=.8 for a in lines):continue
+        x1,y1,x2,y2=max(0,x-4),max(0,y-4),min(width,r+4),min(height,b+4)
+        patch=rgb[y1:y2,x1:x2]
+        if not has_text_layout(patch,np.full(patch.shape[:2],255,np.uint8)):continue
+        result.append({**column,'detection_source':'sparse_text'})
+    return result
+
+
 def group_lines(lines, rgb, balloons=None, separate_vertical_lines=False):
+    lines=split_vertical_boxes(lines,rgb,separate_vertical_lines)
+    lines=sparse_vertical_lines(lines,rgb)
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     parents = list(range(len(lines)))
     anchors=[_balloon_anchor(line['bbox'],balloons or []) for line in lines]
@@ -70,6 +138,7 @@ def group_lines(lines, rgb, balloons=None, separate_vertical_lines=False):
         boxes=[g['bbox'] for g in group]
         blocks.append({'bbox':[min(b[0] for b in boxes),min(b[1] for b in boxes),max(b[2] for b in boxes),max(b[3] for b in boxes)],
                        'confidence':max(g['confidence'] for g in group),
+                       'detection_source':'sparse_text' if all(g.get('detection_source')=='sparse_text' for g in group) else 'text_model',
                        'text_direction':'vertical' if vertical(boxes[0]) else 'horizontal'})
     return blocks
 
@@ -79,7 +148,7 @@ def reconcile_balloons(balloons, blocks, rgb, negative_text=True, min_confidence
     assignments=[_balloon_anchor(block['bbox'],balloons) for block in blocks]
     result=[]
     for block,anchor in zip(blocks,assignments):
-        if anchor is None and block['confidence'] < min_confidence:
+        if anchor is None and block['confidence'] < min_confidence and block.get('detection_source')!='sparse_text':
             continue
         x,y,r,b=block['bbox']
         patch=rgb[y:b,x:r]
@@ -99,7 +168,19 @@ def reconcile_balloons(balloons, blocks, rgb, negative_text=True, min_confidence
                 clipped[iy-y1:ib-y1,ix-x1:ir-x1]=candidate['bubble'][iy-by:ib-by,ix-bx:ir-bx]
                 mask=clipped
             item={'bbox':[x1,y1,x2,y2],'bubble':mask,'refined':False}
-        item.update(confidence=block['confidence'],detection_source='text_model',text_bbox=block['bbox'],
+        item.update(confidence=block['confidence'],detection_source=block.get('detection_source','text_model'),text_bbox=block['bbox'],
                     text_direction=block['text_direction'],ink_mode='light_on_dark' if dark else 'dark_on_light')
         result.append(item)
+    # Neighboring independent columns must not share pixels in padded masks.
+    for item in result:
+        if item['text_direction']!='vertical':continue
+        x,y,r,b=item['text_bbox'];bx,_,br,_=item['bbox']
+        for other in result:
+            if other is item or other['text_direction']!='vertical':continue
+            ox,oy,orr,ob=other['text_bbox']
+            if min(b,ob)<=max(y,oy):continue
+            if ox>=r:
+                cut=max(0,min(br-bx,(r+ox)//2-bx));item['bubble'][:,cut:]=0
+            elif orr<=x:
+                cut=max(0,min(br-bx,(orr+x+1)//2-bx));item['bubble'][:,:cut]=0
     return result

@@ -130,7 +130,7 @@ function renderEditor() {
   const r=selected();
   if(!r) { $('regionEditor').innerHTML='<p class="placeholder">말풍선을 선택하면 원문과 번역문을<br>확인하고 다듬을 수 있습니다.</p>';return; }
   $('regionEditor').innerHTML=`<div class="editor-title"><span>말풍선 ${r.number}</span><button id="deleteRegion">영역 삭제</button></div>
-    <p class="region-meta">${r.manual?'직접 추가':r.detection_source==='negative_text'?'흰 글자 보완 감지':r.detection_source==='color_text'?'색상 글자 보완 감지':`감지 신뢰도 ${Math.round(r.confidence*100)}%`} · ${r.refined?'경계 보정됨':'마스크 확인 권장'} · 글자 ${r.ink_pixels.toLocaleString()}px</p>
+    <p class="region-meta">${r.manual?'직접 추가':r.detection_source==='negative_text'?'흰 글자 보완 감지':r.detection_source==='color_text'?'색상 글자 보완 감지':r.detection_source==='sparse_text'?'독립 세로 글자 보완 감지':`감지 신뢰도 ${Math.round(r.confidence*100)}%`} · ${r.refined?'경계 보정됨':'마스크 확인 권장'} · 글자 ${r.ink_pixels.toLocaleString()}px</p>
     <img class="crop-preview" src="${r.crop_url}" alt="선택한 말풍선 원본">
     <label class="check"><input id="regionEnabled" type="checkbox" ${r.enabled?'checked':''}> 이 말풍선 번역에 포함</label>
     <label for="textKind">글자 종류</label><select id="textKind"><option value="auto" ${!r.text_kind||r.text_kind==='auto'?'selected':''}>자동 판별</option><option value="dialogue" ${r.text_kind==='dialogue'?'selected':''}>대사 · 효과음 후보여도 번역</option><option value="effect" ${r.text_kind==='effect'?'selected':''}>효과음 · 제외 설정 적용</option></select>
