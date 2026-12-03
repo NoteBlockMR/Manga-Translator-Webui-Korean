@@ -5,6 +5,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .fonts import resolve_font
 from .geometry import safe_mask, dark_background, text_color
+from .original_colors import source_colors, apply_source_colors
 
 
 def largest_rectangle(mask):
@@ -77,7 +78,8 @@ def apply_text_fill(rgba, mode, start, end, direction):
 
 
 def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
-                   text_fill='auto', color_start='#ff4d8d', color_end='#7856ff', gradient_direction='down'):
+                   text_fill='auto', color_start='#ff4d8d', color_end='#7856ff', gradient_direction='down',
+                   writing_mode='horizontal', reference_rgb=None):
     """Erase only selected ink, then place complete text inside a safe rectangle."""
     safe = safe_mask(bubble, margin)
     rect = largest_rectangle(safe)
@@ -90,10 +92,21 @@ def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
     path = resolve_font(font_id)
     for size in range(int(max_font), 5, -1):
         font = ImageFont.truetype(path, size)
-        lines = wrap_text(text, font, width)
         ascent, descent = font.getmetrics()
         line_height = ascent + descent + max(1, int(size * .12))
-        if len(lines) * line_height <= height and all(font.getlength(line) <= width for line in lines):
+        if writing_mode == 'vertical':
+            rows = int(height // line_height)
+            if rows < 1:
+                continue
+            lines = []
+            for paragraph in text.split('\n'):
+                chars = paragraph.replace(' ', '\u3000')
+                lines.extend([chars[i:i+rows] for i in range(0, len(chars), rows)] or [''])
+            fits = len(lines)*line_height <= width and all(font.getlength(char) <= line_height for char in text)
+        else:
+            lines = wrap_text(text, font, width)
+            fits = len(lines)*line_height <= height and all(font.getlength(line) <= width for line in lines)
+        if fits:
             selected = font, lines, line_height, size
             break
     if selected is None:
@@ -110,13 +123,27 @@ def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
     layer = Image.new('RGBA', (rgb.shape[1], rgb.shape[0]))
     draw = ImageDraw.Draw(layer)
     top = y1 + (y2-y1-len(lines)*line_height) / 2
-    foreground = (*text_color(rgb, bubble, ink), 255)
-    for index, line in enumerate(lines):
-        left = x1 + (x2-x1-font.getlength(line)) / 2
-        draw.text((left, top + index*line_height), line, font=font, fill=foreground)
-    rgba = apply_text_fill(np.array(layer), text_fill, color_start, color_end, gradient_direction)
+    reference = rgb if reference_rgb is None else reference_rgb
+    foreground = (*text_color(reference, bubble, ink), 255)
+    if writing_mode == 'vertical':
+        right = x1 + (x2-x1+len(lines)*line_height)/2
+        for column, line in enumerate(lines):
+            top = y1 + (y2-y1-max(map(len, lines))*line_height)/2
+            for row, char in enumerate(line):
+                # Upright Korean glyphs; columns progress from right to left.
+                left = right-(column+.5)*line_height-font.getlength(char)/2
+                draw.text((left, top+row*line_height), char, font=font, fill=foreground)
+    else:
+        for index, line in enumerate(lines):
+            left = x1 + (x2-x1-font.getlength(line)) / 2
+            draw.text((left, top + index*line_height), line, font=font, fill=foreground)
+    style = source_colors(reference, bubble, ink) if text_fill == 'auto' else None
+    rgba = apply_source_colors(np.array(layer), style) if style else apply_text_fill(np.array(layer), text_fill, color_start, color_end, gradient_direction)
     alpha = rgba[:, :, 3].astype(np.float32) / 255
     alpha[safe == 0] = 0
     output = np.round(cleaned * (1-alpha[:, :, None]) + rgba[:, :, :3] * alpha[:, :, None]).astype(np.uint8)
     output[safe == 0] = rgb[safe == 0]
-    return output, ('글자가 작습니다. 번역문을 짧게 다듬으면 읽기 좋습니다.' if size < 11 else '')
+    notes = ['글자가 작습니다. 번역문을 짧게 다듬으면 읽기 좋습니다.'] if size < 11 else []
+    if style:
+        notes.append(style['summary'])
+    return output, ' · '.join(notes)

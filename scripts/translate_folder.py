@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from manga_translator import config, models, storage, translation, folder_workspace, voice_prompts
 from manga_translator.geometry import reading_order
-from manga_translator.effects import is_excluded
+from manga_translator.effects import is_excluded, is_effect
 from PIL import Image, ImageOps
 
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp'}
@@ -123,7 +123,7 @@ def run(args, source, output, checkpoint, files):
                                 config.OCR_REVISION, not args.no_negative_text, 'negative-text-fallback-v3'])
     voice_prompts.instructions(args.personality_id, args.nsfw_id)
     translation_key = fingerprint([model, glossary, args.style, args.tone, args.context_note, not args.include_effects,
-                                   args.personality_id, args.nsfw_id, voice_prompts.DATA, 'voice-profile-v1'])
+                                   args.personality_id, args.nsfw_id, voice_prompts.DATA, args.explain_effects, 'reader-colors-v2'])
     storage.DATA = checkpoint / 'projects'
     storage.DATA.mkdir(exist_ok=True)
     analyzed, completed, errors, warnings_list = 0, 0, [], []
@@ -148,8 +148,8 @@ def run(args, source, output, checkpoint, files):
                 manifest['pages'][relative] = entry
                 write_json(manifest_path, manifest)
             state = storage.load(entry['session_id'])
-            if 'exclude_effects' not in state or state['exclude_effects'] != (not args.include_effects):
-                state['exclude_effects'] = not args.include_effects
+            if 'exclude_effects' not in state or state['exclude_effects'] != (not args.include_effects or args.explain_effects):
+                state['exclude_effects'] = not args.include_effects or args.explain_effects
                 state['revision'] += 1
             state.update(source_path=str(path), source_sha256=digest, folder_root=str(source),
                          source_relative_path=relative)
@@ -187,6 +187,7 @@ def run(args, source, output, checkpoint, files):
                     storage.snapshot_edit(state, label='번역 모델 변경')
                     for region in state['regions']:
                         region['translation'] = ''
+                        region['effect_note'] = ''
                     state['revision'] += 1
                     storage.save(state)
                     entry['translation_key'] = translation_key
@@ -203,6 +204,12 @@ def run(args, source, output, checkpoint, files):
                     state['revision'] += 1
                     storage.save(state)
                     print(f'  번역 {number}/{len(state["regions"])}: {region["translation"]}', flush=True)
+                if args.explain_effects:
+                    for region in state['regions']:
+                        if region['enabled'] and is_effect(region) and region['source'].strip() and not region.get('effect_note', '').strip():
+                            region['effect_note'] = translation.explain_effect(region['source'], model)
+                            state['revision'] += 1
+                            storage.save(state)
                 phase = 'render'
                 saved = Path(state.get('saved_output', ''))
                 if (state['output_revision'] != state['revision'] or not state.get('saved_output') or
@@ -255,6 +262,7 @@ def main():
     parser.add_argument('--context-note', default='', help='인물 관계나 상황 메모')
     parser.add_argument('--personality-id', default='', help='기본 성격 ID, 예: personality_1')
     parser.add_argument('--nsfw-id', default='', help='기본 NSFW 성향 ID, 예: nsfw_1')
+    parser.add_argument('--explain-effects', action='store_true', help='원본 효과음은 유지하고 읽기 화면용 한국어 해설 생성')
     parser.add_argument('--include-effects', action='store_true', help='효과음도 번역에 포함')
     parser.add_argument('--force', action='store_true', help='기존 분석·번역 대신 처음부터 처리')
     args = parser.parse_args()

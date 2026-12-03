@@ -38,3 +38,7 @@ def exclusion_reason(state, region):
 
 def is_excluded(state, region):
     return bool(exclusion_reason(state, region))
+
+
+def is_effect(region):
+    return region.get('text_kind') == 'effect' or (region.get('text_kind', 'auto') == 'auto' and effect_candidate(region.get('source', '')))

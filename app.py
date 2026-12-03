@@ -8,6 +8,9 @@ import os
 import uuid
 import warnings
 import zipfile
+import tempfile
+from pathlib import Path
+from starlette.background import BackgroundTask
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
@@ -23,9 +26,9 @@ from manga_translator import config, models, storage, translation, library, pipe
 from manga_translator.geometry import reading_order, refine_bubble, safe_mask
 from manga_translator.cancellation import CancelToken, JobCancelled
 from manga_translator.effects import is_excluded
-from manga_translator import voice_prompts
+from manga_translator import voice_prompts, comic_archives
 
-app = FastAPI(title='말풍선 공방', version='0.3.0')
+app = FastAPI(title='초대형소녀 역식툴', version='0.4.0')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -60,6 +63,25 @@ def home():
     return FileResponse(config.ROOT / 'static/index.html')
 
 
+@app.get('/reader')
+def reader():
+    return FileResponse(config.ROOT / 'static/reader.html')
+
+
+@app.get('/api/reader/{session_id}')
+def reader_page(session_id: str):
+    with storage.STATE_LOCK:
+        state = storage.load(session_id)
+        current = state['output_revision'] >= 0 and state['output_revision'] == state['revision']
+        base = f'/files/{state["id"]}'
+        rendered = storage.output_path(state).relative_to(storage.directory(state['id'])).as_posix()
+        return {'id': state['id'], 'filename': state['filename'], 'width': state['width'], 'height': state['height'],
+                'original_url': base+'/original.png', 'output_url': f'{base}/{rendered}' if current else None,
+                'output_current': current, 'regions': [{key: region.get(key, '') for key in
+                    ('id', 'bbox', 'source', 'translation', 'enabled', 'speaker', 'effect_note')} | {
+                        'translation_excluded': is_excluded(state, region)} for region in state['regions']]}
+
+
 @app.get('/api/status')
 def status():
     import torch
@@ -80,7 +102,8 @@ def sessions():
         try:
             state = json.loads(path.read_text(encoding='utf-8'))
             item = {k: state[k] for k in ('id', 'filename', 'width', 'height')}
-            item.update(folder_root=state.get('folder_root', ''),
+            item.update(folder_root=state.get('folder_root') or state.get('collection_id', ''),
+                        collection_name=state.get('collection_name', ''),
                         source_relative_path=state.get('source_relative_path', state['filename']),
                         output_current=state['output_revision'] >= 0 and state['output_revision'] == state['revision'])
             results.append(item)
@@ -213,6 +236,16 @@ async def upload(file: UploadFile = File(...)):
         return storage.public(storage.create(image, file.filename or 'page.png'))
 
 
+@app.post('/api/archives/import')
+def upload_archive(file: UploadFile = File(...)):
+    if Path(file.filename or '').suffix.lower() not in ('.zip', '.cbz'):
+        raise HTTPException(400, 'ZIP 또는 CBZ 만화책을 선택하세요.')
+    try:
+        return comic_archives.import_archive(file.file, file.filename, assert_idle)
+    except (ValueError, OSError, RuntimeError, zipfile.BadZipFile) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.post('/api/demo')
 def demo():
     return storage.public(storage.create(Image.open(config.ROOT / 'examples/demo.png').convert('RGB'), 'demo.png'))
@@ -239,6 +272,9 @@ class RegionEdit(BaseModel):
     color_start: str | None = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
     color_end: str | None = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
     gradient_direction: Literal['down', 'up', 'right', 'left', 'down_right', 'up_left', 'down_left', 'up_right'] | None = None
+    writing_mode: Literal['horizontal', 'vertical'] | None = None
+    speaker: str | None = Field(default=None, max_length=80)
+    effect_note: str | None = Field(default=None, max_length=1000)
 
 
 @app.patch('/api/sessions/{session_id}/regions/{region_id}')
@@ -406,6 +442,7 @@ class JobRequest(BaseModel):
     negative_text: bool = True
     personality_id: str = Field(default='', max_length=64)
     nsfw_id: str = Field(default='', max_length=64)
+    explain_effects: bool = False
 
 
 def run_job(job_id, request):
@@ -436,9 +473,9 @@ def run_job(job_id, request):
 
 @app.post('/api/sessions/{session_id}/jobs')
 def start_job(session_id: str, request: JobRequest):
-    if request.action not in ('analyze', 'ocr', 'translate', 'render', 'full'):
+    if request.action not in ('analyze', 'ocr', 'translate', 'render', 'full', 'effects'):
         raise HTTPException(400, '지원하지 않는 작업입니다.')
-    if request.action in ('full', 'translate') and not request.model.strip():
+    if request.action in ('full', 'translate', 'effects') and not request.model.strip():
         raise HTTPException(400, 'Ollama 번역 모델을 선택해 주세요.')
     with storage.STATE_LOCK, job_lock:
         state = storage.load(session_id)
@@ -551,6 +588,28 @@ def download_batch(request: PageList):
             raise HTTPException(409, '저장할 번역 결과가 없습니다. 먼저 원클릭 번역을 실행하세요.')
         return Response(output.getvalue(), media_type='application/zip',
                         headers={'Content-Disposition': 'attachment; filename="manga-translated.zip"'})
+
+
+@app.post('/api/batch/cbz')
+def download_cbz(request: PageList):
+    with storage.STATE_LOCK:
+        states = sorted((storage.load(sid) for sid in dict.fromkeys(request.session_ids)), key=library.page_order)
+        for state in states:
+            assert_idle(state['id'])
+            if state['output_revision'] < 0 or state['output_revision'] != state['revision']:
+                raise HTTPException(409, 'CBZ는 선택한 모든 페이지의 최신 번역본이 필요합니다. 먼저 전체 번역 또는 미리보기를 갱신하세요.')
+        descriptor, name = tempfile.mkstemp(suffix='.cbz')
+        os.close(descriptor)
+        target = Path(name)
+        try:
+            with zipfile.ZipFile(target, 'w', zipfile.ZIP_STORED) as archive:
+                for index, state in enumerate(states, 1):
+                    archive.write(storage.output_path(state), f'{index:05d}.png')
+            return FileResponse(target, media_type='application/vnd.comicbook+zip', filename='manga-translated.cbz',
+                                background=BackgroundTask(target.unlink, missing_ok=True))
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
 
 
 @app.get('/api/jobs/{job_id}')

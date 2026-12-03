@@ -86,7 +86,8 @@ def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, 
               'source': '', 'translation': '', 'enabled': True,
               'margin': 3, 'expansion': 1, 'max_font': 42, 'font_id': '', 'warning': '', 'text_kind': 'auto',
               'personality_id': '', 'nsfw_id': '', 'text_fill': 'auto',
-              'color_start': '#ff4d8d', 'color_end': '#7856ff', 'gradient_direction': 'down'}
+              'color_start': '#ff4d8d', 'color_end': '#7856ff', 'gradient_direction': 'down',
+              'writing_mode': 'horizontal', 'speaker': '', 'effect_note': ''}
     Image.fromarray(bubble).save(mask_path(state, region))
     ink = extract_ink(crop, bubble)
     region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble) else 'dark_on_light'
@@ -199,7 +200,8 @@ def ocr_crop(state, region):
 
 
 def render(state):
-    output = np.array(original(state))
+    original_pixels = np.array(original(state))
+    output = original_pixels.copy()
     for region in state['regions']:
         region['warning'] = ''
         if not region['enabled'] or is_excluded(state, region) or not region['translation'].strip():
@@ -212,7 +214,9 @@ def render(state):
                                        text_fill=region.get('text_fill', 'auto'),
                                        color_start=region.get('color_start', '#ff4d8d'),
                                        color_end=region.get('color_end', '#7856ff'),
-                                       gradient_direction=region.get('gradient_direction', 'down'))
+                                       gradient_direction=region.get('gradient_direction', 'down'),
+                                       writing_mode=region.get('writing_mode', 'horizontal'),
+                                       reference_rgb=original_pixels[y1:y2, x1:x2])
         output[y1:y2, x1:x2] = crop
         region['warning'] = warning
     path = directory(state['id'])

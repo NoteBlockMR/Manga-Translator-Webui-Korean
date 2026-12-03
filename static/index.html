@@ -2,14 +2,14 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>말풍선 공방 · 만화 번역기</title>
-  <link rel="stylesheet" href="/static/style.css?v=0.3.0">
-  <link rel="stylesheet" href="/static/features.css?v=0.3.0">
-  <script src="/static/app.js?v=0.3.0" defer></script>
+  <title>초대형소녀 역식툴</title>
+  <link rel="stylesheet" href="/static/style.css?v=0.4.0">
+  <link rel="stylesheet" href="/static/features.css?v=0.4.0">
+  <script src="/static/app.js?v=0.4.0" defer></script>
 </head>
 <body>
   <header class="header">
-    <div class="brand"><span class="brand-mark">◌</span><div>말풍선 공방<small>MANGA TRANSLATOR</small></div></div>
+    <div class="brand"><span class="brand-mark">◌</span><div>초대형소녀 역식툴<small>MANGA TRANSLATOR</small></div></div>
     <div class="header-caption">그림은 그대로, 대사는 한국어로.</div>
     <div class="runtime" id="runtime">환경 확인 중</div>
   </header>
@@ -18,15 +18,16 @@
       <div class="section-title">내 작업 <span id="pageCount">0</span></div>
       <label class="upload" tabindex="0">이미지 추가<input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></label>
       <button id="folderButton" class="folder-button">폴더 추가</button>
+      <label class="upload" tabindex="0">CBZ · ZIP 만화책 추가<input id="archiveInput" type="file" accept=".cbz,.zip" hidden></label>
+      <button id="showAllPages" class="text-button">전체 작업 보기</button>
       <button id="manualFolderButton" class="text-button">경로 직접 입력</button>
       <p class="help">PNG · JPG · WEBP / 최대 40MB<br>여러 페이지를 한 번에 추가할 수 있어요.</p>
+      <p id="folderScope" class="help">전체 작업 · 파일명 숫자 순서</p>
       <div class="folder-import" id="folderPanel" hidden>
         <label for="folderPath">폴더 경로</label>
         <input id="folderPath" type="text" placeholder="만화 폴더 경로를 붙여 넣으세요" spellcheck="false">
         <label class="check"><input id="folderRecursive" type="checkbox" checked> 하위 폴더 포함</label>
         <button id="addFolderButton">폴더 일괄 추가</button>
-        <button id="showAllPages" class="text-button">전체 작업 보기</button>
-        <p id="folderScope" class="help">파일명 숫자 순서로 추가합니다.</p>
       </div>
       <button class="demo-button" id="demoButton">예제 이미지로 시작</button>
       <div class="page-list" id="pageList"></div>
@@ -40,6 +41,8 @@
         <button class="primary" id="oneClickButton" disabled>현재 페이지 원클릭 번역</button>
         <button class="primary" id="batchTranslateButton" disabled>전체 원클릭 번역</button>
         <button id="downloadAllButton" disabled>전체 결과 ZIP</button>
+        <button id="downloadCbzButton" disabled>만화책 CBZ 저장</button>
+        <button id="readerButton" disabled>만화 읽기 · 음성</button>
       </div>
       <div class="workflow secondary-workflow">
         <button class="primary" id="analyzeButton" disabled><span class="step">1</span> 말풍선 분석 + OCR</button>
@@ -82,6 +85,8 @@
       </details>
       <label class="check retranslate"><input id="retranslateExisting" type="checkbox"> 원클릭에서 기존 번역 다시 번역</label>
       <label class="check retranslate"><input id="excludeEffects" type="checkbox" checked> 효과음 제외 · 원본 유지</label>
+      <label class="check retranslate"><input id="explainEffects" type="checkbox"> 번역할 때 효과음 해설도 만들기</label>
+      <p class="help">효과음 해설은 읽기 화면에 표시하며 원본 그림을 지우지 않습니다. 감지되지 않은 효과음은 영역을 직접 추가하고 OCR 후 효과음으로 지정하세요.</p>
       <label class="check retranslate"><input id="negativeText" type="checkbox" checked> 검은 독백의 흰 글자 보완 감지</label>
       <p class="help">집중선형·검은 독백은 흰 글자 묶음을 찾아 OCR로 넘깁니다. 보완 감지는 모델 신뢰도와 별도로 동작하며 다음 분석부터 적용됩니다.</p>
       <p class="help">효과음으로 지정한 영역과 효과음 후보는 번역·글자 제거·조판을 건너뜁니다. 잘못 분류된 영역은 글자 종류를 대사로 지정하세요.</p>

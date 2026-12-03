@@ -43,6 +43,9 @@ function updateControls() {
   $('oneClickButton').disabled = !state || busy || !$('modelSelect').value;
   $('batchTranslateButton').disabled = !pageItems.length || busy || !$('modelSelect').value;
   $('downloadAllButton').disabled = busy || dirty || !pageItems.some(p=>p.output_current);
+  $('downloadCbzButton').disabled = busy || dirty || !pageItems.length || !pageItems.every(p=>p.output_current);
+  $('readerButton').disabled = busy || !pageItems.length;
+  $('archiveInput').disabled=busy;
   $('undoEditButton').disabled = busy || !state || (!dirty && !state.undo_count);
   $('deleteSelectedButton').disabled = busy || !selected();
   for(const id of ['folderPath','folderRecursive','addFolderButton','showAllPages']) $(id).disabled=busy;
@@ -52,7 +55,7 @@ function updateControls() {
   $('fileInput').disabled = busy; $('demoButton').disabled = busy;
   $('modelSelect').disabled = busy;
   for(const id of ['fontSelect','fontFile','folderButton']) $(id).disabled=busy;
-  for(const id of ['toneSelect','personalitySelect','nsfwSelect','contextNotes','retranslateExisting','excludeEffects','negativeText','detectSize','confidence','detailed','glossary','styleInput']) $(id).disabled=busy;
+  for(const id of ['toneSelect','personalitySelect','nsfwSelect','contextNotes','retranslateExisting','excludeEffects','explainEffects','negativeText','detectSize','confidence','detailed','glossary','styleInput']) $(id).disabled=busy;
   document.querySelectorAll('#regionEditor button,#regionEditor input,#regionEditor textarea,#regionEditor select').forEach(el => el.disabled = busy);
   $('staleLabel').textContent = state?.output_url && (dirty || fontPending || effectsPending || state.output_revision !== state.revision) ? '수정한 내용을 미리보기에 반영해 주세요' : '';
   $('canvas').style.cursor = tool === 'select' ? 'default' : tool === 'rectangle' ? 'crosshair' : 'cell';
@@ -66,7 +69,7 @@ async function refreshPages() {
   pageItems = all.filter(p=>!activeFolder||p.folder_root===activeFolder)
     .sort((a,b)=>pageCollator.compare(a.source_relative_path||a.filename,b.source_relative_path||b.filename));
   $('pageCount').textContent = pageItems.length;
-  $('folderScope').textContent=activeFolder?`현재 폴더: ${activeFolder} · ${pageItems.length}페이지`:'전체 작업 · 파일명 숫자 순서';
+  $('folderScope').textContent=activeFolder?(activeFolder.startsWith('archive:')?`현재 만화책: ${pageItems[0]?.collection_name||''} · ${pageItems.length}페이지`:`현재 폴더: ${activeFolder} · ${pageItems.length}페이지`):'전체 작업 · 파일명 숫자 순서';
   $('pageList').innerHTML = pageItems.map(p => `<button class="page-item ${p.id===state?.id?'active':''}" data-session="${p.id}" title="${escapeHtml(p.source_relative_path||p.filename)}"><img loading="lazy" src="/files/${p.id}/original.png" alt=""><div><strong>${escapeHtml(p.filename)}</strong><small>${p.width} × ${p.height}${p.output_current?' · 완료':''}</small></div></button>`).join('');
   $('pageList').querySelectorAll('button').forEach(button => button.onclick = () => guard(()=>navigateSession(button.dataset.session)));
   updateControls();
@@ -134,6 +137,9 @@ function renderEditor() {
     <p id="exclusionNotice" class="warning" ${r.translation_excluded?'':'hidden'}>${escapeHtml(r.exclusion_reason||'')}</p>
     <label for="sourceText">일본어 원문</label><textarea id="sourceText" lang="ja" rows="3" spellcheck="false">${escapeHtml(r.source)}</textarea>
     <label for="translationText">한국어 번역</label><textarea id="translationText" lang="ko" rows="3" placeholder="번역을 실행하거나 직접 입력하세요.">${escapeHtml(r.translation)}</textarea>
+    <label for="speakerName">인물 이름 · 읽기 모드 음성 구분</label><input id="speakerName" maxlength="80" value="${escapeHtml(r.speaker||'')}" placeholder="예: 주인공">
+    <label for="effectNote">효과음 해설 · 원본 유지</label><textarea id="effectNote" rows="2" maxlength="1000" placeholder="읽기 화면에 표시할 짧은 뜻">${escapeHtml(r.effect_note||'')}</textarea>
+    <button id="explainEffect">이 영역 효과음 해설</button>
     <details class="settings"><summary>이 말풍선의 성격 · NSFW 성향</summary>
       <label for="regionPersonality">성격</label><select id="regionPersonality">${voiceOptions('personality',r.personality_id||'',true)}</select>
       <label for="regionNsfw">NSFW 성향</label><select id="regionNsfw">${voiceOptions('nsfw',r.nsfw_id||'',true)}</select>
@@ -143,24 +149,32 @@ function renderEditor() {
     <div class="editor-actions"><button id="rebuildInk" title="원본의 배경·글자 명암에 맞춰 마스크를 다시 계산합니다. 직접 칠한 마스크도 교체되며 Ctrl+Z로 복구할 수 있습니다.">글자 마스크 다시 계산</button></div>
     <div class="mask-options"><label>테두리 보호 (px)<input id="marginInput" type="number" min="1" max="16" value="${r.margin}"></label><label>글자 확장 (px)<input id="expansionInput" type="number" min="0" max="4" value="${r.expansion}"></label></div>
     <label>최대 글자 크기 (자동 맞춤)<input id="fontInput" type="number" min="10" max="80" value="${r.max_font}"></label>
+    <label for="writingMode">글자 배치</label><select id="writingMode"><option value="horizontal" ${r.writing_mode!=='vertical'?'selected':''}>가로쓰기</option><option value="vertical" ${r.writing_mode==='vertical'?'selected':''}>세로쓰기 · 오른쪽 열부터</option></select>
     <label for="regionFont">이 말풍선 폰트</label><select id="regionFont"><option value="">페이지 폰트 사용</option>${fontItems.map(f=>`<option value="${escapeHtml(f.id)}" ${r.font_id===f.id?'selected':''}>${escapeHtml(f.name)}</option>`).join('')}</select>
     <details class="settings"><summary>글자 색상 · 그라디언트 방향</summary>
       <label for="textFill">색상 모드</label><select id="textFill"><option value="auto" ${!r.text_fill||r.text_fill==='auto'?'selected':''}>원본 글자색 자동 유지</option><option value="solid" ${r.text_fill==='solid'?'selected':''}>단색 · 시작색</option><option value="gradient" ${r.text_fill==='gradient'?'selected':''}>두 색 그라디언트</option></select>
       <label for="colorPair">색깔 조합</label><select id="colorPair"><option value="">직접 선택</option><option value="pink">핑크 · 보라</option><option value="ocean">청록 · 파랑</option><option value="sunset">주황 · 자주</option><option value="forest">초록 · 청록</option><option value="gold">브라운 · 골드</option></select>
       <div class="mask-options"><label>시작색<input id="colorStart" type="color" value="${escapeHtml(r.color_start||'#ff4d8d')}"></label><label>끝색<input id="colorEnd" type="color" value="${escapeHtml(r.color_end||'#7856ff')}"></label></div>
       <label for="gradientDirection">시작색 → 끝색 방향</label><select id="gradientDirection">${Object.entries(gradientDirections).map(([id,item])=>`<option value="${id}" ${(r.gradient_direction||'down')===id?'selected':''}>${item[0]}</option>`).join('')}</select>
-      <p id="textColorPreview" class="text-color-preview"></p><p class="help">색상은 번역 글자에만 적용됩니다. 수정 저장 또는 자동 저장 후 이미지에 반영됩니다.</p></details>
+      <p id="textColorPreview" class="text-color-preview"></p><p class="help">자동 모드는 원본의 단색·그라디언트·여러 색을 추정합니다. 표본이 부족하면 단색을 유지합니다. 수동 색상으로 바꿀 수도 있습니다.</p></details>
     <p id="regionWarning" class="warning" ${r.warning?'':'hidden'}>${escapeHtml(r.warning||'')}</p>
     <button id="saveRegion" class="editor-save">수정 저장</button>`;
   $('colorPair').addEventListener('input',()=>{const pair=colorPairs[$('colorPair').value];if(pair){$('colorStart').value=pair[0];$('colorEnd').value=pair[1];$('textFill').value='gradient';}});
   for(const id of ['colorStart','colorEnd'])$(id).addEventListener('input',()=>{$('colorPair').value='';});
-  $('regionEditor').querySelectorAll('input,textarea,select').forEach(el=>el.addEventListener('input',()=>{editorVersion++;dirty=true;$('saveRegion').textContent='수정 저장 · 저장하지 않은 변경';updateControls();updateColorPreview();if(['translationText','regionFont','textKind','regionPersonality','regionNsfw','textFill','colorPair','colorStart','colorEnd','gradientDirection'].includes(el.id))scheduleAutoSave();}));
+  $('regionEditor').querySelectorAll('input,textarea,select').forEach(el=>el.addEventListener('input',()=>{editorVersion++;dirty=true;$('saveRegion').textContent='수정 저장 · 저장하지 않은 변경';updateControls();updateColorPreview();if(['translationText','speakerName','effectNote','writingMode','regionFont','textKind','regionPersonality','regionNsfw','textFill','colorPair','colorStart','colorEnd','gradientDirection'].includes(el.id))scheduleAutoSave();}));
   updateColorPreview();
   $('translationText').addEventListener('compositionstart',()=>{textComposing=true;clearTimeout(autoSaveTimer);});
   $('translationText').addEventListener('compositionend',()=>{textComposing=false;scheduleAutoSave();});
   $('saveRegion').onclick=()=>guard(async()=>{await saveSelected();notify('대사와 번역 이미지를 저장했습니다.',true);});
   $('ocrRegion').onclick=()=>guard(()=>startJob('ocr',{region_ids:[r.id]}));
   $('translateRegion').onclick=()=>guard(()=>startJob('translate',{region_ids:[r.id],only_missing:false}));
+  $('explainEffect').onclick=()=>guard(async()=>{
+    if(busy)return;
+    if($('textKind').value==='dialogue')throw Error('글자 종류를 효과음으로 바꾼 뒤 실행하세요.');
+    $('textKind').value='effect';editorVersion++;dirty=true;
+    $('excludeEffects').checked=true;localStorage.setItem('manga.excludeEffects','true');
+    await startJob('effects',{region_ids:[r.id]});
+  });
   $('undoMask').onclick=()=>guard(undoEdit);
   $('rebuildInk').onclick=()=>guard(async()=>{
     if(busy)return;await saveSelected();if(busy)return;setBusy(true);
@@ -182,7 +196,8 @@ function editorValues(){
   return {source:$('sourceText').value,translation:$('translationText').value,enabled:$('regionEnabled').checked,
     margin:Number($('marginInput').value),expansion:Number($('expansionInput').value),max_font:Number($('fontInput').value),font_id:$('regionFont').value,text_kind:$('textKind').value,
     personality_id:$('regionPersonality').value,nsfw_id:$('regionNsfw').value,
-    text_fill:$('textFill').value,color_start:$('colorStart').value,color_end:$('colorEnd').value,gradient_direction:$('gradientDirection').value};
+    text_fill:$('textFill').value,color_start:$('colorStart').value,color_end:$('colorEnd').value,gradient_direction:$('gradientDirection').value,
+    writing_mode:$('writingMode').value,speaker:$('speakerName').value,effect_note:$('effectNote').value};
 }
 function scheduleAutoSave(){
   clearTimeout(autoSaveTimer);if(textComposing)return;autoSaveTimer=setTimeout(()=>guard(runAutoSave),1000);
@@ -303,6 +318,7 @@ async function startJob(action, extra={}) {
       glossary:$('glossary').value,style:$('styleInput').value,font_id:$('fontSelect').value,
       tone:$('toneSelect').value,context_note:$('contextNotes').value,exclude_effects:$('excludeEffects').checked,negative_text:$('negativeText').checked,
       personality_id:$('personalitySelect').value,nsfw_id:$('nsfwSelect').value,
+      explain_effects:$('explainEffects').checked,
       only_missing:!$('retranslateExisting').checked,...extra}});
     activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
   }catch(e){setBusy(false);throw e;}
@@ -334,7 +350,10 @@ $('translateButton').onclick=()=>guard(()=>startJob('translate'));$('renderButto
 $('downloadButton').onclick=()=>{window.location.href=`/api/sessions/${state.id}/download`;};$('exportButton').onclick=()=>{window.location.href=`/api/sessions/${state.id}/export`;};
 async function addFiles(files) {
   if(busy)return;await saveSelected();if(busy)return;setBusy(true);notify('');
-  try{clearFolderScope();for(const file of files){const form=new FormData();form.append('file',file);await acceptState(await api('/api/upload',{method:'POST',body:form}),true);localStorage.setItem('manga.session',state.id);}await refreshPages();}
+  try{clearFolderScope();for(const file of files){
+    if(/\.(cbz|zip)$/i.test(file.name)){await uploadComic(file);if(files.length>1)clearFolderScope();}
+    else{const form=new FormData();form.append('file',file);await acceptState(await api('/api/upload',{method:'POST',body:form}),true);localStorage.setItem('manga.session',state.id);}
+  }await refreshPages();}
   finally{setBusy(false);$('fileInput').value='';}
 }
 $('fileInput').onchange=()=>guard(()=>addFiles([...$('fileInput').files]));
@@ -396,6 +415,7 @@ async function startBatch(){
       detailed:$('detailed').checked,glossary:$('glossary').value,style:$('styleInput').value,
       font_id:$('fontSelect').value,tone:$('toneSelect').value,context_note:$('contextNotes').value,exclude_effects:$('excludeEffects').checked,negative_text:$('negativeText').checked,
       personality_id:$('personalitySelect').value,nsfw_id:$('nsfwSelect').value,
+      explain_effects:$('explainEffects').checked,
       only_missing:!$('retranslateExisting').checked}});
     activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
   }catch(error){setBusy(false);throw error;}
@@ -407,6 +427,34 @@ async function downloadAll(){
     if(!response.ok){const error=await response.json();throw new Error(error.detail||'전체 결과를 저장하지 못했습니다.');}
     const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');
     link.href=url;link.download='manga-translated.zip';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }finally{setBusy(false);}
+}
+async function uploadComic(file){
+  if(file.size>512*1024*1024)throw Error('CBZ·ZIP 파일은 512MB 이하로 올려 주세요.');
+  notify('만화책의 이미지 페이지를 파일명 순서로 추가하고 있습니다…');
+  const form=new FormData();form.append('file',file);
+  const result=await api('/api/archives/import',{method:'POST',body:form});
+  activeFolder=result.collection_id;localStorage.setItem('manga.folderScope',activeFolder);
+  if(result.session_ids.length){
+    await acceptState(await api(`/api/sessions/${result.session_ids[0]}`),true);
+    localStorage.setItem('manga.session',state.id);
+  }
+  await refreshPages();
+  const failures=result.errors.length?'\n읽지 못한 페이지: '+result.errors.slice(0,3).map(e=>`${e.file}: ${e.error}`).join('\n'):'';
+  notify(`${result.session_ids.length}페이지 추가 · 기존 작업 ${result.reused}페이지 재사용${failures}`,!result.errors.length);
+}
+async function importArchive(){
+  const file=$('archiveInput').files[0];if(!file||busy)return;
+  await saveSelected();if(busy)return;setBusy(true);
+  try{await uploadComic(file);}finally{setBusy(false);$('archiveInput').value='';}
+}
+async function downloadCbz(){
+  if(busy||!pageItems.length)return;await saveSelected();if(busy)return;setBusy(true);
+  try{
+    const response=await fetch('/api/batch/cbz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_ids:pageItems.map(p=>p.id)})});
+    if(!response.ok){const error=await response.json();throw Error(error.detail||'CBZ를 저장하지 못했습니다.');}
+    const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');
+    link.href=url;link.download='manga-translated.cbz';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   }finally{setBusy(false);}
 }
 async function refreshFonts(preferred){
@@ -430,6 +478,7 @@ async function initialize(){
     $('contextNotes').value=localStorage.getItem('manga.contextNotes')||'';
     $('excludeEffects').checked=localStorage.getItem('manga.excludeEffects')!=='false';
     $('negativeText').checked=localStorage.getItem('manga.negativeText')!=='false';
+    $('explainEffects').checked=localStorage.getItem('manga.explainEffects')==='true';
     await refreshFonts(localStorage.getItem('manga.font')||'');
     await refreshPages();const saved=localStorage.getItem('manga.session');
     if(saved&&pageItems.some(p=>p.id===saved))await openSession(saved);else if(pageItems.length)await openSession(pageItems[0].id);
@@ -445,6 +494,9 @@ $('cancelJobButton').onclick=()=>guard(async()=>{
 });
 $('batchTranslateButton').onclick=()=>guard(startBatch);
 $('downloadAllButton').onclick=()=>guard(downloadAll);
+$('downloadCbzButton').onclick=()=>guard(downloadCbz);
+$('readerButton').onclick=()=>guard(async()=>{if(busy)return;await saveSelected();if(busy)return;location.href=`/reader?scope=${encodeURIComponent(activeFolder)}&session=${encodeURIComponent(state?.id||'')}`;});
+$('archiveInput').onchange=()=>guard(importArchive);
 $('addFolderButton').onclick=()=>guard(addFolder);
 $('folderButton').onclick=()=>guard(async()=>{
   if(busy)return;let chosen=null;setBusy(true);notify('Windows 폴더 선택 창에서 만화 폴더를 선택하세요.');
@@ -461,6 +513,7 @@ $('fontSelect').onchange=()=>{localStorage.setItem('manga.font',$('fontSelect').
 $('toneSelect').onchange=()=>{localStorage.setItem('manga.tone',$('toneSelect').value);notify('말투 설정을 바꿨습니다. 기존 대사는 이 대사 재번역을 누르거나 기존 번역 다시 번역을 선택해 적용하세요.',true);};
 for(const kind of ['personality','nsfw'])$(kind+'Select').onchange=()=>{localStorage.setItem('manga.'+kind,$(kind+'Select').value);updateVoicePreview();notify('기본 성향을 변경했습니다. 기존 대사는 재번역할 때 적용됩니다.',true);};
 $('contextNotes').oninput=()=>localStorage.setItem('manga.contextNotes',$('contextNotes').value);
+$('explainEffects').onchange=()=>{localStorage.setItem('manga.explainEffects',String($('explainEffects').checked));if($('explainEffects').checked){$('excludeEffects').checked=true;localStorage.setItem('manga.excludeEffects','true');updateControls();}};
 $('negativeText').onchange=()=>{localStorage.setItem('manga.negativeText',String($('negativeText').checked));notify('흰 글자 보완 감지 설정은 다음 분석부터 적용됩니다. 기존 페이지는 말풍선 분석 + OCR을 다시 실행하세요.',true);};
 $('excludeEffects').onchange=()=>guard(async()=>{
   localStorage.setItem('manga.excludeEffects',String($('excludeEffects').checked));updateControls();

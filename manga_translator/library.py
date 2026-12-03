@@ -22,13 +22,14 @@ def page_order(state):
 
 
 def previous_context(state):
-    if not state.get('folder_root'):
+    group = state.get('folder_root') or state.get('collection_id')
+    if not group:
         return ''
     earlier = []
     for path in config.DATA.glob('*/project.json'):
         try:
             candidate = json.loads(path.read_text(encoding='utf-8'))
-            if (candidate.get('folder_root') == state['folder_root'] and candidate['id'] != state['id']
+            if ((candidate.get('folder_root') or candidate.get('collection_id')) == group and candidate['id'] != state['id']
                     and page_order(candidate) < page_order(state)):
                 earlier.append(candidate)
         except (OSError, ValueError, KeyError):

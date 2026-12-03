@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>초대형소녀 역식툴 · 읽기</title><link rel="stylesheet" href="/static/reader.css?v=0.4.0"><script src="/static/reader.js?v=0.4.0" defer></script></head>
+<body>
+<header><a href="/">편집기로</a><strong>초대형소녀 역식툴 · 읽기</strong>
+  <button id="previousPage">이전</button><span id="pagePosition">불러오는 중</span><button id="nextPage">다음</button>
+  <label>보기<select id="readerMode"><option value="page">페이지 넘김</option><option value="scroll">이어 보기</option></select></label>
+  <label>확대<select id="readerZoom"><option value="fit">너비 맞춤</option><option value="100">100%</option><option value="125">125%</option><option value="150">150%</option></select></label>
+  <button id="fullScreen">전체화면</button>
+</header>
+<main><section id="readerPages" aria-label="만화 페이지"></section>
+<aside>
+  <label><input type="checkbox" id="originalView"> 원본 이미지 보기</label>
+  <label><input type="checkbox" id="showEffects" checked> 효과음 해설 표시</label>
+  <p id="readerStatus" role="status">말풍선을 누르면 원문과 번역을 확인할 수 있습니다.</p>
+  <h2 id="dialogueSpeaker">선택한 대사</h2><p class="label">일본어 원문</p><p id="readerSource" lang="ja"></p>
+  <p class="label">한국어 번역 · 효과음 해설</p><p id="readerTranslation" lang="ko"></p>
+  <div class="actions"><button id="speakSelected">선택 대사 읽기</button><button id="speakPage">현재 페이지 읽기</button><button id="stopSpeech">음성 정지</button></div>
+  <label><input type="checkbox" id="speakOnClick"> 말풍선을 누르면 음성 재생</label>
+  <h2>인물별 음성</h2><label>인물<select id="voiceSpeaker"><option value="">기본 음성</option></select></label>
+  <label>목소리<select id="voiceChoice"><option value="">한국어 기본 음성</option></select></label>
+  <label>속도<input id="voiceRate" type="range" min="0.5" max="2" step="0.1" value="1"></label>
+  <label>음높이<input id="voicePitch" type="range" min="0.5" max="2" step="0.1" value="1"></label>
+  <p class="help">편집기에서 말풍선의 인물 이름을 지정하면 인물별 목소리를 저장할 수 있습니다. 음성은 브라우저·운영체제에 제공되는 목록을 사용합니다. 온라인으로 표시된 음성은 네트워크가 필요할 수 있습니다.</p>
+  <p class="help">← / →: 페이지 이동 · Esc: 음성 정지. 음성 재생은 클릭으로 시작합니다. 효과음 해설은 원본 위의 표시이며 PNG·CBZ 이미지에는 합성하지 않습니다.</p>
+</aside></main>
+</body></html>
