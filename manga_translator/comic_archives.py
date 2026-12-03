@@ -31,6 +31,8 @@ def import_archive(stream, filename, assert_idle):
             if entry.is_dir() or path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.webp'):
                 continue
             if path.is_absolute() or '..' in path.parts or ':' in str(path) or str(path).startswith('__MACOSX/'):
+                if not str(path).startswith('__MACOSX/'):
+                    errors.append({'file': path.as_posix(), 'error': '지원하지 않는 압축 경로라 건너뛰었습니다.'})
                 continue
             if entry.flag_bits & 1:
                 raise ValueError('암호로 보호된 만화책은 지원하지 않습니다.')

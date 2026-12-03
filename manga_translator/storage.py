@@ -15,7 +15,7 @@ from .config import DATA
 from .geometry import extract_ink, polygons, reading_order, dark_background
 from .rendering import compose_region
 from . import folder_workspace
-from .effects import is_excluded, exclusion_reason
+from .effects import is_excluded, exclusion_reason, is_effect
 
 STATE_LOCK = threading.RLock()
 
@@ -88,6 +88,7 @@ def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, 
               'personality_id': '', 'nsfw_id': '', 'text_fill': 'auto',
               'color_start': '#ff4d8d', 'color_end': '#7856ff', 'gradient_direction': 'down',
               'writing_mode': 'horizontal', 'speaker': '', 'effect_note': ''}
+    region.update(inpaint_method='telea', erase_only=False)
     Image.fromarray(bubble).save(mask_path(state, region))
     ink = extract_ink(crop, bubble)
     region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble) else 'dark_on_light'
@@ -199,12 +200,14 @@ def ocr_crop(state, region):
                                       min(crop.shape[0], int(ys.max())+padding+1)))
 
 
-def render(state):
+def render(state, progress=lambda message: None, cancel_token=None):
     original_pixels = np.array(original(state))
     output = original_pixels.copy()
     for region in state['regions']:
+        if cancel_token:
+            cancel_token.check()
         region['warning'] = ''
-        if not region['enabled'] or is_excluded(state, region) or not region['translation'].strip():
+        if not region['enabled'] or is_excluded(state, region) or (not region['translation'].strip() and not region.get('erase_only', False)):
             continue
         ensure_ink_polarity(state, region)
         x1, y1, x2, y2 = region['bbox']
@@ -216,9 +219,13 @@ def render(state):
                                        color_end=region.get('color_end', '#7856ff'),
                                        gradient_direction=region.get('gradient_direction', 'down'),
                                        writing_mode=region.get('writing_mode', 'horizontal'),
-                                       reference_rgb=original_pixels[y1:y2, x1:x2])
+                                       reference_rgb=original_pixels[y1:y2, x1:x2],
+                                       inpaint_method=region.get('inpaint_method', 'telea'),
+                                       erase_only=region.get('erase_only', False), fill_progress=progress, cancel_token=cancel_token)
         output[y1:y2, x1:x2] = crop
         region['warning'] = warning
+    if cancel_token:
+        cancel_token.check()
     path = directory(state['id'])
     backup = folder_workspace.backup_before_save(state, path)
     if backup:
@@ -258,6 +265,7 @@ def public(state):
     for i, region in enumerate(state['regions']):
         item = dict(region)
         item['text_kind'] = region.get('text_kind', 'auto')
+        item['is_effect'] = is_effect(region)
         item['exclusion_reason'] = exclusion_reason(state, region)
         item['translation_excluded'] = bool(item['exclusion_reason'])
         x1, y1, *_ = region['bbox']

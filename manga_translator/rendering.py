@@ -6,6 +6,7 @@ from PIL import Image, ImageDraw, ImageFont
 from .fonts import resolve_font
 from .geometry import safe_mask, dark_background, text_color
 from .original_colors import source_colors, apply_source_colors
+from . import inpainting
 
 
 def largest_rectangle(mask):
@@ -77,11 +78,34 @@ def apply_text_fill(rgba, mode, start, end, direction):
     return rgba
 
 
+def erase_region(rgb, bubble, ink, margin, method, progress, cancel_token):
+    safe = safe_mask(bubble, margin)
+    erase = ((ink > 0) & (safe > 0)).astype(np.uint8)*255
+    if cancel_token:
+        cancel_token.check()
+    if not np.any(erase):
+        return rgb.copy(), '지울 글자 마스크가 비어 있습니다.'
+    if method == 'lama':
+        return inpainting.fill(rgb, erase, progress, cancel_token)
+    if method != 'telea':
+        raise ValueError('지원하지 않는 글자 지우기 방식입니다.')
+    inverted = dark_background(rgb, bubble)
+    working = 255-rgb if inverted else rgb
+    cleaned = cv2.inpaint(working, erase, 3, cv2.INPAINT_TELEA)
+    if inverted:
+        cleaned = 255-cleaned
+    cleaned[erase == 0] = rgb[erase == 0]
+    return cleaned, ''
+
+
 def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
                    text_fill='auto', color_start='#ff4d8d', color_end='#7856ff', gradient_direction='down',
-                   writing_mode='horizontal', reference_rgb=None):
+                   writing_mode='horizontal', reference_rgb=None, inpaint_method='telea', erase_only=False,
+                   fill_progress=lambda message: None, cancel_token=None):
     """Erase only selected ink, then place complete text inside a safe rectangle."""
     safe = safe_mask(bubble, margin)
+    if erase_only:
+        return erase_region(rgb, bubble, ink, margin, inpaint_method, fill_progress, cancel_token)
     rect = largest_rectangle(safe)
     if not rect or not text.strip():
         return rgb.copy(), '배치할 번역문이나 충분한 내부 공간이 없습니다.'
@@ -112,14 +136,7 @@ def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
     if selected is None:
         return rgb.copy(), '번역문이 너무 길어 배치하지 못했습니다. 문장을 줄이거나 영역을 조정하세요.'
     font, lines, line_height, size = selected
-    erase = ((ink > 0) & (safe > 0)).astype(np.uint8) * 255
-    inverted = dark_background(rgb, bubble)
-    working = 255-rgb if inverted else rgb
-    cleaned = cv2.inpaint(working, erase, 3, cv2.INPAINT_TELEA) if np.any(erase) else working.copy()
-    if inverted:
-        cleaned = 255-cleaned
-    # Enforce bit-identical pixels outside selected ink after inpainting.
-    cleaned[erase == 0] = rgb[erase == 0]
+    cleaned, fill_warning = erase_region(rgb, bubble, ink, margin, inpaint_method, fill_progress, cancel_token)
     layer = Image.new('RGBA', (rgb.shape[1], rgb.shape[0]))
     draw = ImageDraw.Draw(layer)
     top = y1 + (y2-y1-len(lines)*line_height) / 2
@@ -144,6 +161,8 @@ def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
     output = np.round(cleaned * (1-alpha[:, :, None]) + rgba[:, :, :3] * alpha[:, :, None]).astype(np.uint8)
     output[safe == 0] = rgb[safe == 0]
     notes = ['글자가 작습니다. 번역문을 짧게 다듬으면 읽기 좋습니다.'] if size < 11 else []
+    if fill_warning:
+        notes.append(fill_warning)
     if style:
         notes.append(style['summary'])
     return output, ' · '.join(notes)

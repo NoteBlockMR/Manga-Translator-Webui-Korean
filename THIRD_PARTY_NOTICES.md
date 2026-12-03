@@ -21,6 +21,11 @@ Ollama binaries, user fonts, or manga files. Setup downloads dependencies separa
 | Transformers | https://github.com/huggingface/transformers — Apache-2.0 |
 | Ollama | https://github.com/ollama/ollama — MIT; model licenses are separate |
 | Hy-MT2 | https://huggingface.co/tencent/Hy-MT2-7B — Apache-2.0 model card; GGUF conversion notices also apply |
+| LaMa (optional) | https://github.com/saic-mdal/lama — Apache-2.0; TorchScript model hosted at https://github.com/Sanster/models/releases/tag/add_big_lama |
+
+The optional LaMa adapter uses the documented RGB/mask TorchScript interface.
+Model URL and integrity checksum are referenced from https://github.com/Sanster/IOPaint/blob/main/iopaint/model/lama.py.
+Weights are downloaded on demand into the local models directory and are not included in this source archive.
 
 Distribution and commercial use must respect the licenses of all dependencies and
 selected models. This file does not replace upstream license texts or grant rights

@@ -9,6 +9,7 @@ from PIL import Image
 from . import config
 from .geometry import refine_bubble, has_bubble_interior
 from .negative_text import detect_negative_text, merge_negative_candidates
+from . import inpainting
 
 MODEL_LOCK = threading.RLock()
 _detector = None
@@ -33,6 +34,7 @@ def detector():
 
 def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args: None, negative_text=True):
     with MODEL_LOCK:
+        inpainting.unload()
         model = detector()
         rgb = np.asarray(image)
         width, height = image.size
@@ -97,6 +99,7 @@ def _mask_iou(a, b):
 def ocr(image):
     global _ocr
     with MODEL_LOCK:
+        inpainting.unload()
         import torch
         if _ocr is None:
             from huggingface_hub import hf_hub_download
@@ -120,6 +123,7 @@ def unload():
     """Release image models before Ollama loads a larger translation model."""
     global _detector, _ocr
     with MODEL_LOCK:
+        inpainting.unload()
         _detector = _ocr = None
         gc.collect()
         import torch

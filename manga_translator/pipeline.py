@@ -9,7 +9,8 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
         cancel_token.check()
     state = storage.load(session_id)
     full = request.action == 'full'
-    exclude_effects = getattr(request, 'exclude_effects', True) or getattr(request, 'explain_effects', False) or request.action == 'effects'
+    explain_now = getattr(request, 'explain_effects', False) and request.action in ('translate', 'full')
+    exclude_effects = getattr(request, 'exclude_effects', True) or explain_now or request.action == 'effects'
     if 'exclude_effects' not in state or state['exclude_effects'] != exclude_effects:
         storage.snapshot_edit(state, label='효과음 제외 설정 변경')
         state['exclude_effects'] = exclude_effects
@@ -47,7 +48,10 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
         for index, region in enumerate(targets):
             progress(f'일본어 OCR {index+1}/{len(targets)}', .42 + (.2 if full else .52)*index/max(len(targets), 1))
             crop = storage.ocr_crop(state, region)
-            region['source'] = models.ocr(crop) if crop is not None else ''
+            source = models.ocr(crop) if crop is not None else ''
+            if source != region['source']:
+                region['effect_note'] = ''
+            region['source'] = source
             region['warning'] = '' if crop is not None else '글자 픽셀이 거의 없습니다. 마스크를 확인하세요.'
             state['revision'] += 1
             storage.save(state)
@@ -92,5 +96,5 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
             storage.save(state)
     if request.action in ('translate', 'render', 'full', 'effects'):
         progress('원본 글자 제거와 한국어 조판', .95 if full or request.action == 'effects' or getattr(request, 'explain_effects', False) else .9)
-        storage.render(state)
+        storage.render(state, lambda message: progress(message, .95), cancel_token)
     return state

@@ -18,7 +18,8 @@ def natural_key(value):
 
 
 def page_order(state):
-    return natural_key(state.get('source_path', state.get('source_relative_path', state['filename'])))
+    return (natural_key(state.get('source_path', state.get('source_relative_path', state['filename']))),
+            state.get('archive_order', 0), state['id'])
 
 
 def previous_context(state):

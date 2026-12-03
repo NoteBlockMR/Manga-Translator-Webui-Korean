@@ -173,7 +173,10 @@ def run(args, source, output, checkpoint, files):
                     if region.get('batch_ocr_done'):
                         continue
                     crop = storage.ocr_crop(state, region)
-                    region['source'] = models.ocr(crop) if crop is not None else ''
+                    source = models.ocr(crop) if crop is not None else ''
+                    if source != region['source']:
+                        region['effect_note'] = ''
+                    region['source'] = source
                     region['batch_ocr_done'] = True
                     state['revision'] += 1
                     storage.save(state)
@@ -211,10 +214,18 @@ def run(args, source, output, checkpoint, files):
                             state['revision'] += 1
                             storage.save(state)
                 phase = 'render'
+                if args.inpaint_method is not None:
+                    changed = [r for r in state['regions'] if r.get('inpaint_method', 'telea') != args.inpaint_method]
+                    if changed:
+                        storage.snapshot_edit(state, label='글자 지우기 방식 변경')
+                        for region in changed:
+                            region['inpaint_method'] = args.inpaint_method
+                        state['revision'] += 1
+                        storage.save(state)
                 saved = Path(state.get('saved_output', ''))
                 if (state['output_revision'] != state['revision'] or not state.get('saved_output') or
                         not saved.is_file() or not saved.is_relative_to(output / 'translated')):
-                    storage.render(state)
+                    storage.render(state, lambda message: print('  '+message, flush=True))
                 entry['output'] = str(Path(state['saved_output']).relative_to(output))
                 completed += 1
                 previous_context = '\n'.join(f"{r['source']} => {r['translation']}" for r in state['regions'] if r['enabled'] and not is_excluded(state, r))
@@ -263,6 +274,7 @@ def main():
     parser.add_argument('--personality-id', default='', help='기본 성격 ID, 예: personality_1')
     parser.add_argument('--nsfw-id', default='', help='기본 NSFW 성향 ID, 예: nsfw_1')
     parser.add_argument('--explain-effects', action='store_true', help='원본 효과음은 유지하고 읽기 화면용 한국어 해설 생성')
+    parser.add_argument('--inpaint-method', choices=['telea', 'lama'], default=None, help='글자 지우기 방식 지정, lama는 최초 모델 다운로드')
     parser.add_argument('--include-effects', action='store_true', help='효과음도 번역에 포함')
     parser.add_argument('--force', action='store_true', help='기존 분석·번역 대신 처음부터 처리')
     args = parser.parse_args()

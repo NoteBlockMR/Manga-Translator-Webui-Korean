@@ -67,7 +67,7 @@ function loadImage(url) { return new Promise((resolve, reject) => {const image =
 async function refreshPages() {
   const all = await api('/api/sessions');
   pageItems = all.filter(p=>!activeFolder||p.folder_root===activeFolder)
-    .sort((a,b)=>pageCollator.compare(a.source_relative_path||a.filename,b.source_relative_path||b.filename));
+    .sort((a,b)=>pageCollator.compare(a.source_relative_path||a.filename,b.source_relative_path||b.filename)||(a.archive_order||0)-(b.archive_order||0)||a.id.localeCompare(b.id));
   $('pageCount').textContent = pageItems.length;
   $('folderScope').textContent=activeFolder?(activeFolder.startsWith('archive:')?`현재 만화책: ${pageItems[0]?.collection_name||''} · ${pageItems.length}페이지`:`현재 폴더: ${activeFolder} · ${pageItems.length}페이지`):'전체 작업 · 파일명 숫자 순서';
   $('pageList').innerHTML = pageItems.map(p => `<button class="page-item ${p.id===state?.id?'active':''}" data-session="${p.id}" title="${escapeHtml(p.source_relative_path||p.filename)}"><img loading="lazy" src="/files/${p.id}/original.png" alt=""><div><strong>${escapeHtml(p.filename)}</strong><small>${p.width} × ${p.height}${p.output_current?' · 완료':''}</small></div></button>`).join('');
@@ -147,6 +147,10 @@ function renderEditor() {
     <div class="editor-actions"><button id="ocrRegion">OCR 다시 읽기</button><button id="translateRegion">이 대사 재번역</button></div>
     <div class="editor-actions"><button id="undoMask">되돌리기 (Ctrl+Z)</button></div>
     <div class="editor-actions"><button id="rebuildInk" title="원본의 배경·글자 명암에 맞춰 마스크를 다시 계산합니다. 직접 칠한 마스크도 교체되며 Ctrl+Z로 복구할 수 있습니다.">글자 마스크 다시 계산</button></div>
+    <label for="inpaintMethod">글자 지우기 방식</label><select id="inpaintMethod"><option value="telea" ${r.inpaint_method!=='lama'?'selected':''}>기본 채우기 · 빠름</option><option value="lama" ${r.inpaint_method==='lama'?'selected':''}>Generative Fill · LaMa AI 채우기</option></select>
+    <label class="check"><input id="eraseOnly" type="checkbox" ${r.erase_only?'checked':''}> 번역 없이 글자만 지우기</label>
+    <button id="aiFillPreview">선택 영역 AI 지우기 미리보기</button>
+    <p class="help">최초 사용 시 모델을 다운로드합니다. AI 방식은 수정 저장 후 미리보기 갱신으로 실행하세요. 번역을 표시하려면 글자만 지우기를 해제하세요. 번역 포함·효과음 제외 설정을 따릅니다.</p>
     <div class="mask-options"><label>테두리 보호 (px)<input id="marginInput" type="number" min="1" max="16" value="${r.margin}"></label><label>글자 확장 (px)<input id="expansionInput" type="number" min="0" max="4" value="${r.expansion}"></label></div>
     <label>최대 글자 크기 (자동 맞춤)<input id="fontInput" type="number" min="10" max="80" value="${r.max_font}"></label>
     <label for="writingMode">글자 배치</label><select id="writingMode"><option value="horizontal" ${r.writing_mode!=='vertical'?'selected':''}>가로쓰기</option><option value="vertical" ${r.writing_mode==='vertical'?'selected':''}>세로쓰기 · 오른쪽 열부터</option></select>
@@ -163,9 +167,18 @@ function renderEditor() {
   for(const id of ['colorStart','colorEnd'])$(id).addEventListener('input',()=>{$('colorPair').value='';});
   $('regionEditor').querySelectorAll('input,textarea,select').forEach(el=>el.addEventListener('input',()=>{editorVersion++;dirty=true;$('saveRegion').textContent='수정 저장 · 저장하지 않은 변경';updateControls();updateColorPreview();if(['translationText','speakerName','effectNote','writingMode','regionFont','textKind','regionPersonality','regionNsfw','textFill','colorPair','colorStart','colorEnd','gradientDirection'].includes(el.id))scheduleAutoSave();}));
   updateColorPreview();
-  $('translationText').addEventListener('compositionstart',()=>{textComposing=true;clearTimeout(autoSaveTimer);});
-  $('translationText').addEventListener('compositionend',()=>{textComposing=false;scheduleAutoSave();});
-  $('saveRegion').onclick=()=>guard(async()=>{await saveSelected();notify('대사와 번역 이미지를 저장했습니다.',true);});
+  for(const id of ['translationText','effectNote','speakerName']){
+    $(id).addEventListener('compositionstart',()=>{textComposing=true;clearTimeout(autoSaveTimer);});
+    $(id).addEventListener('compositionend',()=>{textComposing=false;scheduleAutoSave();});
+  }
+  $('saveRegion').onclick=()=>guard(async()=>{await saveSelected();notify(selected()?.inpaint_method==='lama'?'설정을 저장했습니다. 미리보기 갱신으로 AI 채우기를 실행하세요.':'대사와 번역 이미지를 저장했습니다.',true);});
+  $('aiFillPreview').onclick=()=>guard(async()=>{
+    if(busy||!selected())return;
+    await saveSelected();if(busy||!selected())return;
+    if(!selected().enabled||($('excludeEffects').checked&&selected().is_effect))throw Error('번역 포함과 효과음 제외 설정을 확인하세요. 제외된 영역은 AI로 지우지 않습니다.');
+    $('inpaintMethod').value='lama';$('eraseOnly').checked=true;editorVersion++;dirty=true;
+    await startJob('render');
+  });
   $('ocrRegion').onclick=()=>guard(()=>startJob('ocr',{region_ids:[r.id]}));
   $('translateRegion').onclick=()=>guard(()=>startJob('translate',{region_ids:[r.id],only_missing:false}));
   $('explainEffect').onclick=()=>guard(async()=>{
@@ -197,7 +210,8 @@ function editorValues(){
     margin:Number($('marginInput').value),expansion:Number($('expansionInput').value),max_font:Number($('fontInput').value),font_id:$('regionFont').value,text_kind:$('textKind').value,
     personality_id:$('regionPersonality').value,nsfw_id:$('regionNsfw').value,
     text_fill:$('textFill').value,color_start:$('colorStart').value,color_end:$('colorEnd').value,gradient_direction:$('gradientDirection').value,
-    writing_mode:$('writingMode').value,speaker:$('speakerName').value,effect_note:$('effectNote').value};
+    writing_mode:$('writingMode').value,speaker:$('speakerName').value,effect_note:$('effectNote').value,
+    inpaint_method:$('inpaintMethod').value,erase_only:$('eraseOnly').checked};
 }
 function scheduleAutoSave(){
   clearTimeout(autoSaveTimer);if(textComposing)return;autoSaveTimer=setTimeout(()=>guard(runAutoSave),1000);
@@ -208,15 +222,17 @@ async function runAutoSave(){
   const sid=state.id,rid=selectedId,version=editorVersion,values=editorValues();
   $('saveRegion').textContent='이미지에 반영 중…';
   const operation=(async()=>{
-    const next=await api(`/api/sessions/${sid}/regions/${rid}?render=true&page_font=${encodeURIComponent($('fontSelect').value)}`,{method:'PATCH',body:values});
+    const render=values.inpaint_method!=='lama';
+    const next=await api(`/api/sessions/${sid}/regions/${rid}?render=${render}&page_font=${encodeURIComponent($('fontSelect').value)}`,{method:'PATCH',body:values});
     if(state?.id!==sid||selectedId!==rid)return;
     dirty=editorVersion!==version;
     if(next.output_url){view='output';setActiveView();}
     await acceptState(next,false,{keepEditor:true});
+    if($('effectNote').value===values.effect_note&&$('sourceText').value===values.source)$('effectNote').value=selected()?.effect_note||'';
     const warning=selected()?.warning||'';
     if($('regionWarning')){$('regionWarning').textContent=warning;$('regionWarning').hidden=!warning;}
     if($('exclusionNotice')){$('exclusionNotice').textContent=selected()?.exclusion_reason||'';$('exclusionNotice').hidden=!selected()?.translation_excluded;}
-    $('saveRegion').textContent=dirty?'수정 저장 · 저장하지 않은 변경':'저장됨 · 이미지 반영 완료';
+    $('saveRegion').textContent=dirty?'수정 저장 · 저장하지 않은 변경':render?'저장됨 · 이미지 반영 완료':'저장됨 · 미리보기 갱신으로 AI 채우기 실행';
     await refreshPages();
     if(dirty)scheduleAutoSave();
   })();
@@ -451,10 +467,8 @@ async function importArchive(){
 async function downloadCbz(){
   if(busy||!pageItems.length)return;await saveSelected();if(busy)return;setBusy(true);
   try{
-    const response=await fetch('/api/batch/cbz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_ids:pageItems.map(p=>p.id)})});
-    if(!response.ok){const error=await response.json();throw Error(error.detail||'CBZ를 저장하지 못했습니다.');}
-    const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');
-    link.href=url;link.download='manga-translated.cbz';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    const result=await api('/api/batch/cbz/prepare',{method:'POST',body:{session_ids:pageItems.map(p=>p.id)}});
+    const link=document.createElement('a');link.href=result.download_url;link.download='manga-translated.cbz';document.body.append(link);link.click();link.remove();
   }finally{setBusy(false);}
 }
 async function refreshFonts(preferred){
@@ -479,6 +493,7 @@ async function initialize(){
     $('excludeEffects').checked=localStorage.getItem('manga.excludeEffects')!=='false';
     $('negativeText').checked=localStorage.getItem('manga.negativeText')!=='false';
     $('explainEffects').checked=localStorage.getItem('manga.explainEffects')==='true';
+    if($('explainEffects').checked)$('excludeEffects').checked=true;
     await refreshFonts(localStorage.getItem('manga.font')||'');
     await refreshPages();const saved=localStorage.getItem('manga.session');
     if(saved&&pageItems.some(p=>p.id===saved))await openSession(saved);else if(pageItems.length)await openSession(pageItems[0].id);
@@ -516,6 +531,7 @@ $('contextNotes').oninput=()=>localStorage.setItem('manga.contextNotes',$('conte
 $('explainEffects').onchange=()=>{localStorage.setItem('manga.explainEffects',String($('explainEffects').checked));if($('explainEffects').checked){$('excludeEffects').checked=true;localStorage.setItem('manga.excludeEffects','true');updateControls();}};
 $('negativeText').onchange=()=>{localStorage.setItem('manga.negativeText',String($('negativeText').checked));notify('흰 글자 보완 감지 설정은 다음 분석부터 적용됩니다. 기존 페이지는 말풍선 분석 + OCR을 다시 실행하세요.',true);};
 $('excludeEffects').onchange=()=>guard(async()=>{
+  if(!$('excludeEffects').checked){$('explainEffects').checked=false;localStorage.setItem('manga.explainEffects','false');}
   localStorage.setItem('manga.excludeEffects',String($('excludeEffects').checked));updateControls();
   if(state&&!busy)await startJob('render');
 });

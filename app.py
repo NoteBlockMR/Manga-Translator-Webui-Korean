@@ -25,16 +25,18 @@ from pydantic import BaseModel, Field
 from manga_translator import config, models, storage, translation, library, pipeline, fonts
 from manga_translator.geometry import reading_order, refine_bubble, safe_mask
 from manga_translator.cancellation import CancelToken, JobCancelled
-from manga_translator.effects import is_excluded
+from manga_translator.effects import is_excluded, is_effect
 from manga_translator import voice_prompts, comic_archives
 
-app = FastAPI(title='초대형소녀 역식툴', version='0.4.0')
+app = FastAPI(title='초대형소녀 역식툴', version='0.5.0')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
 cancel_tokens = {}
 job_lock = threading.RLock()
 folder_picker_lock = threading.Lock()
+cbz_download_lock = threading.Lock()
+cbz_downloads = {}
 Image.MAX_IMAGE_PIXELS = config.MAX_PIXELS
 
 
@@ -78,8 +80,8 @@ def reader_page(session_id: str):
         return {'id': state['id'], 'filename': state['filename'], 'width': state['width'], 'height': state['height'],
                 'original_url': base+'/original.png', 'output_url': f'{base}/{rendered}' if current else None,
                 'output_current': current, 'regions': [{key: region.get(key, '') for key in
-                    ('id', 'bbox', 'source', 'translation', 'enabled', 'speaker', 'effect_note')} | {
-                        'translation_excluded': is_excluded(state, region)} for region in state['regions']]}
+                    ('id', 'bbox', 'source', 'translation', 'enabled', 'speaker', 'effect_note', 'erase_only')} | {
+                        'translation_excluded': is_excluded(state, region), 'is_effect': is_effect(region)} for region in state['regions']]}
 
 
 @app.get('/api/status')
@@ -104,6 +106,7 @@ def sessions():
             item = {k: state[k] for k in ('id', 'filename', 'width', 'height')}
             item.update(folder_root=state.get('folder_root') or state.get('collection_id', ''),
                         collection_name=state.get('collection_name', ''),
+                        archive_order=state.get('archive_order', 0),
                         source_relative_path=state.get('source_relative_path', state['filename']),
                         output_current=state['output_revision'] >= 0 and state['output_revision'] == state['revision'])
             results.append(item)
@@ -275,6 +278,8 @@ class RegionEdit(BaseModel):
     writing_mode: Literal['horizontal', 'vertical'] | None = None
     speaker: str | None = Field(default=None, max_length=80)
     effect_note: str | None = Field(default=None, max_length=1000)
+    inpaint_method: Literal['telea', 'lama'] | None = None
+    erase_only: bool | None = None
 
 
 @app.patch('/api/sessions/{session_id}/regions/{region_id}')
@@ -309,6 +314,8 @@ def edit_region(session_id: str, region_id: str, edit: RegionEdit, render: bool 
         mask_settings_changed = any(key in changes and region.get(key) != changes[key] for key in ('margin', 'expansion'))
         if page_font is not None:
             state['font_id'] = page_font
+        if 'source' in changes and changes['source'] != region['source'] and changes.get('effect_note', region.get('effect_note', '')) == region.get('effect_note', ''):
+            changes['effect_note'] = ''
         region.update(changes)
         if mask_settings_changed:
             storage.refresh_ink(state, region)
@@ -590,8 +597,7 @@ def download_batch(request: PageList):
                         headers={'Content-Disposition': 'attachment; filename="manga-translated.zip"'})
 
 
-@app.post('/api/batch/cbz')
-def download_cbz(request: PageList):
+def build_cbz(request: PageList):
     with storage.STATE_LOCK:
         states = sorted((storage.load(sid) for sid in dict.fromkeys(request.session_ids)), key=library.page_order)
         for state in states:
@@ -605,11 +611,50 @@ def download_cbz(request: PageList):
             with zipfile.ZipFile(target, 'w', zipfile.ZIP_STORED) as archive:
                 for index, state in enumerate(states, 1):
                     archive.write(storage.output_path(state), f'{index:05d}.png')
-            return FileResponse(target, media_type='application/vnd.comicbook+zip', filename='manga-translated.cbz',
-                                background=BackgroundTask(target.unlink, missing_ok=True))
+            return target
         except Exception:
             target.unlink(missing_ok=True)
             raise
+
+
+def cbz_response(target):
+    return FileResponse(target, media_type='application/vnd.comicbook+zip', filename='manga-translated.cbz',
+                        background=BackgroundTask(target.unlink, missing_ok=True))
+
+
+@app.post('/api/batch/cbz')
+def download_cbz(request: PageList):
+    return cbz_response(build_cbz(request))
+
+
+def expire_cbz(token):
+    with cbz_download_lock:
+        item = cbz_downloads.pop(token, None)
+    if item:
+        item[0].unlink(missing_ok=True)
+
+
+@app.post('/api/batch/cbz/prepare')
+def prepare_cbz(request: PageList):
+    target = build_cbz(request)
+    token = uuid.uuid4().hex
+    timer = threading.Timer(600, expire_cbz, args=(token,))
+    timer.daemon = True
+    with cbz_download_lock:
+        cbz_downloads[token] = target, timer
+    timer.start()
+    return {'download_url': f'/api/cbz-downloads/{token}'}
+
+
+@app.get('/api/cbz-downloads/{token}')
+def retrieve_cbz(token: str):
+    with cbz_download_lock:
+        item = cbz_downloads.pop(token, None)
+    if item is None:
+        raise HTTPException(404, '다운로드가 만료되었습니다. CBZ 저장을 다시 눌러 주세요.')
+    target, timer = item
+    timer.cancel()
+    return cbz_response(target)
 
 
 @app.get('/api/jobs/{job_id}')
