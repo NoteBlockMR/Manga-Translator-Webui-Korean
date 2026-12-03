@@ -35,7 +35,10 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
         storage.snapshot_edit(state, label='말풍선 분석')
         state['regions'] = []
         for candidate in detected:
-            storage.add_region(state, **candidate)
+            region = storage.add_region(state, **candidate)
+            default_style = getattr(request, 'default_text_style', None)
+            if default_style is not None:
+                region.update(default_style.model_dump())
         state['regions'] = reading_order(state['regions'])
         state['analysis_complete'] = True
         state['revision'] += 1

@@ -7,6 +7,44 @@ from manga_translator.geometry import extract_ink, refine_bubble, safe_mask, dar
 from manga_translator.rendering import compose_region, wrap_text
 
 
+def test_flat_erase_removes_thick_solid_strokes_in_both_polarities():
+    # This connected glyph exceeds the old 18% component-size limit. Its solid
+    # centre also used to be omitted by the adaptive threshold.
+    rgb = np.full((120, 100, 3), 255, np.uint8)
+    rgb[15:45, 12:88] = 0
+    bubble = np.full((120, 100), 255, np.uint8)
+    for image in (rgb, 255-rgb):
+        ink = extract_ink(image, bubble)
+        assert np.all(ink[15:45, 12:88] > 0)
+        output, warning = compose_region(image, bubble, ink, '', erase_only=True)
+        assert not warning
+        expected = int(image[10, 10, 0])
+        assert np.all(output == expected)
+
+
+def test_flat_erase_preserves_outline_and_all_unselected_pixels():
+    rgb, initial = bubble_fixture()
+    bubble, _ = refine_bubble(rgb, initial)
+    ink = extract_ink(rgb, bubble)
+    output, warning = compose_region(rgb, bubble, ink, '', erase_only=True)
+    assert not warning
+    assert np.all(output[ink > 0] == 255)
+    assert np.array_equal(output[ink == 0], rgb[ink == 0])
+
+
+def test_auto_erase_does_not_flatten_a_textured_background():
+    from manga_translator.rendering import erase_region
+    rgb = np.tile(np.arange(100, dtype=np.uint8)[None, :, None], (100, 1, 3)) + 100
+    ink = np.zeros((100, 100), np.uint8)
+    ink[40:60, 45:55] = 255
+    rgb[ink > 0] = 0
+    bubble = np.full((100, 100), 255, np.uint8)
+    output, warning = erase_region(rgb, bubble, ink, 3, 'auto', lambda _: None, None)
+    assert warning
+    assert np.array_equal(output[ink == 0], rgb[ink == 0])
+    assert np.ptp(output[45, 45:55, 0]) > 0
+
+
 def bubble_fixture():
     image = Image.new('RGB', (240, 320), '#a8bbc9')
     draw = ImageDraw.Draw(image)

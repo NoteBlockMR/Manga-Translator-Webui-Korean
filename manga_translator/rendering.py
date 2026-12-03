@@ -78,6 +78,29 @@ def apply_text_fill(rgba, mode, start, end, direction):
     return rgba
 
 
+def background_color(rgb, safe, erase):
+    """Estimate the dominant RGB background away from the selected glyphs."""
+    excluded = cv2.dilate(erase, np.ones((7, 7), np.uint8)) > 0
+    samples = rgb[(safe > 0) & ~excluded]
+    includes_ink = False
+    if len(samples) < 20:
+        samples = rgb[(safe > 0) & (erase == 0)]
+    if len(samples) < 20:
+        samples = rgb[safe > 0]
+        includes_ink = True
+    if not len(samples):
+        return None, False
+    samples = samples[::max(1, len(samples)//12000)]
+    bins = samples.astype(np.int32)//16
+    keys = bins[:, 0]*256 + bins[:, 1]*16 + bins[:, 2]
+    values, counts = np.unique(keys, return_counts=True)
+    dominant = samples[keys == values[np.argmax(counts)]]
+    color = np.median(dominant, axis=0)
+    distance = np.max(np.abs(samples.astype(float)-color), axis=1)
+    flat = float(np.mean(distance <= 18)) >= (.75 if includes_ink else .95)
+    return np.round(color).astype(np.uint8), flat
+
+
 def erase_region(rgb, bubble, ink, margin, method, progress, cancel_token, polarity='auto'):
     safe = safe_mask(bubble, margin)
     erase = ((ink > 0) & (safe > 0)).astype(np.uint8)*255
@@ -87,7 +110,17 @@ def erase_region(rgb, bubble, ink, margin, method, progress, cancel_token, polar
         return rgb.copy(), '지울 글자 마스크가 비어 있습니다.'
     if method == 'lama':
         return inpainting.fill(rgb, erase, progress, cancel_token)
-    if method != 'telea':
+    warning = ''
+    if method in ('auto', 'background'):
+        color, flat = background_color(rgb, safe, erase)
+        if color is None:
+            return rgb.copy(), '배경색 표본을 찾지 못했습니다. 영역과 마스크를 확인하세요.'
+        if flat or method == 'background':
+            output = rgb.copy()
+            output[erase > 0] = color
+            return output, '' if flat else '단색 배경색으로 지웠습니다. 무늬가 있는 곳은 AI 채우기를 사용하세요.'
+        warning = '무늬·그라디언트 배경은 AI 채우기를 사용하면 더 자연스럽게 지울 수 있습니다.'
+    elif method != 'telea':
         raise ValueError('지원하지 않는 글자 지우기 방식입니다.')
     inverted = dark_background(rgb, bubble, polarity)
     working = 255-rgb if inverted else rgb
@@ -95,12 +128,12 @@ def erase_region(rgb, bubble, ink, margin, method, progress, cancel_token, polar
     if inverted:
         cleaned = 255-cleaned
     cleaned[erase == 0] = rgb[erase == 0]
-    return cleaned, ''
+    return cleaned, warning
 
 
 def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
                    text_fill='auto', color_start='#ff4d8d', color_end='#7856ff', gradient_direction='down',
-                   writing_mode='auto', reference_rgb=None, inpaint_method='telea', erase_only=False,
+                   writing_mode='auto', reference_rgb=None, inpaint_method='auto', erase_only=False,
                    fill_progress=lambda message: None, cancel_token=None, polarity='auto', text_direction=''):
     """Erase only selected ink, then place complete text inside a safe rectangle."""
     safe = safe_mask(bubble, margin)

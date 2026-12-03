@@ -12,7 +12,7 @@ ROOT_FILES = [
     'setup-rocm.ps1', 'start.ps1',
 ]
 SOURCE_DIRS = {'manga_translator': {'.py', '.json'}, 'scripts': {'.py'},
-               'static': {'.js', '.css', '.html'}, 'tests': {'.py'}}
+               'static': {'.js', '.css', '.html'}, 'tests': {'.py', '.cjs'}}
 
 
 def main():

@@ -190,7 +190,12 @@ async function initializeReader(){
   try{
     const all=await api('/api/sessions'),scope=parameters.get('scope')||'';
     const compare=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
-    pages=all.filter(p=>!scope||p.folder_root===scope).sort((a,b)=>compare.compare(a.source_relative_path||a.filename,b.source_relative_path||b.filename)||(a.archive_order||0)-(b.archive_order||0)||a.id.localeCompare(b.id));
+    let selection=null;
+    if(parameters.get('selection')==='1'){
+      const ids=JSON.parse(sessionStorage.getItem('manga.readerSessions')||'[]');
+      selection=new Set(Array.isArray(ids)?ids:[]);
+    }
+    pages=all.filter(p=>(!selection||selection.has(p.id))&&(!scope||p.folder_root===scope)).sort((a,b)=>compare.compare(a.source_relative_path||a.filename,b.source_relative_path||b.filename)||(a.archive_order||0)-(b.archive_order||0)||a.id.localeCompare(b.id));
     const requested=parameters.get('session')||localStorage.getItem('manga.session');index=Math.max(0,pages.findIndex(p=>p.id===requested));
     if(!pages.length){status('읽을 페이지가 없습니다. 편집기에서 이미지를 추가하세요.');updatePosition();return;}
     $('readerMode').value=localStorage.getItem('manga.readerMode')==='scroll'?'scroll':'page';showPages();

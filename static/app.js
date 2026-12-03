@@ -5,6 +5,13 @@ let state = null, selectedId = null, view = 'bubble', tool = 'select', busy = fa
 let originalImage = null, outputImage = null, maskImage = null, zoom = null;
 let gesture = null, dirty = false, activeJob = null, pageItems = [], renderingToken = 0;
 let activeFolder = localStorage.getItem('manga.folderScope') || '';
+let activeSessionIds = null;
+try {const saved=JSON.parse(localStorage.getItem('manga.visibleSessions'));if(Array.isArray(saved))activeSessionIds=saved.filter(id=>typeof id==='string');}catch{}
+function replacePages(ids, folder='') {
+  activeSessionIds=[...new Set(ids)];activeFolder=folder;
+  localStorage.setItem('manga.visibleSessions',JSON.stringify(activeSessionIds));
+  if(folder)localStorage.setItem('manga.folderScope',folder);else localStorage.removeItem('manga.folderScope');
+}
 const pageCollator = new Intl.Collator('ja', {numeric:true,sensitivity:'base'});
 let fontItems=[];
 let voicePresets={personality:[],nsfw:[]};
@@ -55,6 +62,9 @@ function updateControls() {
   $('fileInput').disabled = busy; $('demoButton').disabled = busy;
   $('modelSelect').disabled = busy;
   for(const id of ['fontSelect','fontFile','folderButton']) $(id).disabled=busy;
+  for(const id of ['quickBlack','quickWhite','quickAuto','quickColorMode','quickColorStart','quickColorEnd','quickColorDirection'])$(id).disabled=busy;
+  $('applySelectedColor').disabled=busy||!selected();
+  $('applyPageColor').disabled=busy||!hasRegions;
   for(const id of ['toneSelect','personalitySelect','nsfwSelect','contextNotes','retranslateExisting','excludeEffects','explainEffects','negativeText','separateVerticalLines','detectSize','confidence','detailed','glossary','styleInput']) $(id).disabled=busy;
   document.querySelectorAll('#regionEditor button,#regionEditor input,#regionEditor textarea,#regionEditor select').forEach(el => el.disabled = busy);
   $('staleLabel').textContent = state?.output_url && (dirty || fontPending || effectsPending || state.output_revision !== state.revision) ? '수정한 내용을 미리보기에 반영해 주세요' : '';
@@ -66,10 +76,11 @@ function updateControls() {
 function loadImage(url) { return new Promise((resolve, reject) => {const image = new Image(); image.onload=()=>resolve(image);image.onerror=()=>reject(new Error('이미지를 불러오지 못했습니다.'));image.src=url;}); }
 async function refreshPages() {
   const all = await api('/api/sessions');
-  pageItems = all.filter(p=>!activeFolder||p.folder_root===activeFolder)
+  const visible=activeSessionIds===null?null:new Set(activeSessionIds);
+  pageItems = all.filter(p=>(!visible||visible.has(p.id))&&(!activeFolder||p.folder_root===activeFolder))
     .sort((a,b)=>pageCollator.compare(a.source_relative_path||a.filename,b.source_relative_path||b.filename)||(a.archive_order||0)-(b.archive_order||0)||a.id.localeCompare(b.id));
   $('pageCount').textContent = pageItems.length;
-  $('folderScope').textContent=activeFolder?(activeFolder.startsWith('archive:')?`현재 만화책: ${pageItems[0]?.collection_name||''} · ${pageItems.length}페이지`:`현재 폴더: ${activeFolder} · ${pageItems.length}페이지`):'전체 작업 · 파일명 숫자 순서';
+  $('folderScope').textContent=activeFolder?(activeFolder.startsWith('archive:')?`현재 만화책: ${pageItems[0]?.collection_name||''} · ${pageItems.length}페이지`:`현재 폴더: ${activeFolder} · ${pageItems.length}페이지`):visible?`이번에 불러온 작업 · ${pageItems.length}페이지`:'전체 작업 · 파일명 숫자 순서';
   $('pageList').innerHTML = pageItems.map(p => `<button class="page-item ${p.id===state?.id?'active':''}" data-session="${p.id}" title="${escapeHtml(p.source_relative_path||p.filename)}"><img loading="lazy" src="/files/${p.id}/original.png" alt=""><div><strong>${escapeHtml(p.filename)}</strong><small>${p.width} × ${p.height}${p.output_current?' · 완료':''}</small></div></button>`).join('');
   $('pageList').querySelectorAll('button').forEach(button => button.onclick = () => guard(()=>navigateSession(button.dataset.session)));
   updateControls();
@@ -147,9 +158,10 @@ function renderEditor() {
     <div class="editor-actions"><button id="ocrRegion">OCR 다시 읽기</button><button id="translateRegion">이 대사 재번역</button></div>
     <div class="editor-actions"><button id="undoMask">되돌리기 (Ctrl+Z)</button></div>
     <div class="editor-actions"><button id="rebuildInk" title="원본의 배경·글자 명암에 맞춰 마스크를 다시 계산합니다. 직접 칠한 마스크도 교체되며 Ctrl+Z로 복구할 수 있습니다.">글자 마스크 다시 계산</button></div>
-    <label for="inpaintMethod">글자 지우기 방식</label><select id="inpaintMethod"><option value="telea" ${r.inpaint_method!=='lama'?'selected':''}>기본 채우기 · 빠름</option><option value="lama" ${r.inpaint_method==='lama'?'selected':''}>Generative Fill · LaMa AI 채우기</option></select>
+    <label for="inpaintMethod">글자 지우기 방식</label><select id="inpaintMethod"><option value="auto" ${!r.inpaint_method||r.inpaint_method==='auto'?'selected':''}>자동 · 단색 배경 우선</option><option value="background" ${r.inpaint_method==='background'?'selected':''}>배경색으로 깔끔하게 지우기 · 단색용</option><option value="telea" ${r.inpaint_method==='telea'?'selected':''}>주변 픽셀 보간 · 빠름</option><option value="lama" ${r.inpaint_method==='lama'?'selected':''}>Generative Fill · LaMa AI 채우기</option></select>
     <label class="check"><input id="eraseOnly" type="checkbox" ${r.erase_only?'checked':''}> 번역 없이 글자만 지우기</label>
     <button id="aiFillPreview">선택 영역 AI 지우기 미리보기</button>
+    <button id="cleanErasePreview">배경색으로 글자만 깔끔하게 지우기</button>
     <p class="help">최초 사용 시 모델을 다운로드합니다. AI 방식은 수정 저장 후 미리보기 갱신으로 실행하세요. 번역을 표시하려면 글자만 지우기를 해제하세요. 번역 포함·효과음 제외 설정을 따릅니다.</p>
     <div class="mask-options"><label>테두리 보호 (px)<input id="marginInput" type="number" min="1" max="16" value="${r.margin}"></label><label>글자 확장 (px)<input id="expansionInput" type="number" min="0" max="4" value="${r.expansion}"></label></div>
     <label for="inkMode">글자 · 배경 명암</label><select id="inkMode"><option value="auto" ${!r.ink_mode||r.ink_mode==='auto'?'selected':''}>자동 · 중앙부 기준</option><option value="dark_on_light" ${r.ink_mode==='dark_on_light'?'selected':''}>밝은 배경 · 검은 글자</option><option value="light_on_dark" ${r.ink_mode==='light_on_dark'?'selected':''}>검은 배경 · 흰 글자</option></select>
@@ -179,6 +191,13 @@ function renderEditor() {
     await saveSelected();if(busy||!selected())return;
     if(!selected().enabled||($('excludeEffects').checked&&selected().is_effect))throw Error('번역 포함과 효과음 제외 설정을 확인하세요. 제외된 영역은 AI로 지우지 않습니다.');
     $('inpaintMethod').value='lama';$('eraseOnly').checked=true;editorVersion++;dirty=true;
+    await startJob('render');
+  });
+  $('cleanErasePreview').onclick=()=>guard(async()=>{
+    if(busy||!selected())return;
+    await saveSelected();if(busy||!selected())return;
+    if(!selected().enabled||($('excludeEffects').checked&&selected().is_effect))throw Error('제외된 영역은 지우지 않습니다. 번역 포함·효과음 제외 설정을 확인하세요.');
+    $('inpaintMethod').value='background';$('eraseOnly').checked=true;editorVersion++;dirty=true;
     await startJob('render');
   });
   $('ocrRegion').onclick=()=>guard(()=>startJob('ocr',{region_ids:[r.id]}));
@@ -339,6 +358,7 @@ async function startJob(action, extra={}) {
       personality_id:$('personalitySelect').value,nsfw_id:$('nsfwSelect').value,
       explain_effects:$('explainEffects').checked,
       separate_vertical_lines:$('separateVerticalLines').checked,
+      default_text_style:quickTextStyle(),
       only_missing:!$('retranslateExisting').checked,...extra}});
     activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
   }catch(e){setBusy(false);throw e;}
@@ -369,16 +389,23 @@ $('cancelReanalyze').onclick=()=>$('confirmDialog').close();$('confirmReanalyze'
 $('translateButton').onclick=()=>guard(()=>startJob('translate'));$('renderButton').onclick=()=>guard(()=>startJob('render'));
 $('downloadButton').onclick=()=>{window.location.href=`/api/sessions/${state.id}/download`;};$('exportButton').onclick=()=>{window.location.href=`/api/sessions/${state.id}/export`;};
 async function addFiles(files) {
-  if(busy)return;await saveSelected();if(busy)return;setBusy(true);notify('');
-  try{clearFolderScope();for(const file of files){
-    if(/\.(cbz|zip)$/i.test(file.name)){await uploadComic(file);if(files.length>1)clearFolderScope();}
-    else{const form=new FormData();form.append('file',file);await acceptState(await api('/api/upload',{method:'POST',body:form}),true);localStorage.setItem('manga.session',state.id);}
-  }await refreshPages();}
+  if(busy||!files.length)return;await saveSelected();if(busy)return;setBusy(true);notify('');
+  const imported=[],errors=[];let folder='';
+  try{for(const file of files){
+    try{
+      if(/\.(cbz|zip)$/i.test(file.name)){const result=await uploadComic(file,false);imported.push(...result.session_ids);if(files.length===1)folder=result.collection_id;}
+      else{const form=new FormData();form.append('file',file);await acceptState(await api('/api/upload',{method:'POST',body:form}),true);imported.push(state.id);localStorage.setItem('manga.session',state.id);}
+    }catch(error){errors.push(`${file.name}: ${error.message}`);}
+  }
+  if(imported.length)replacePages(imported,folder);
+  await refreshPages();
+  if(errors.length)notify(`불러오기 실패 ${errors.length}개\n${errors.slice(0,5).join('\n')}`);
+  }
   finally{setBusy(false);$('fileInput').value='';}
 }
 $('fileInput').onchange=()=>guard(()=>addFiles([...$('fileInput').files]));
 document.querySelector('.upload').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('fileInput').click();}});
-$('demoButton').onclick=()=>guard(async()=>{if(busy)return;await saveSelected();if(busy)return;setBusy(true);try{clearFolderScope();await acceptState(await api('/api/demo',{method:'POST'}),true);await refreshPages();localStorage.setItem('manga.session',state.id);}finally{setBusy(false);}});
+$('demoButton').onclick=()=>guard(async()=>{if(busy)return;await saveSelected();if(busy)return;setBusy(true);try{await acceptState(await api('/api/demo',{method:'POST'}),true);replacePages([state.id]);await refreshPages();localStorage.setItem('manga.session',state.id);}finally{setBusy(false);}});
 $('dropZone').addEventListener('dragover',e=>{e.preventDefault();$('dropZone').classList.add('dragging');});$('dropZone').addEventListener('dragleave',()=>$('dropZone').classList.remove('dragging'));
 $('dropZone').addEventListener('drop',e=>{e.preventDefault();$('dropZone').classList.remove('dragging');guard(()=>addFiles([...e.dataTransfer.files]));});
 async function refreshStatus() {
@@ -391,7 +418,7 @@ async function refreshStatus() {
 }
 $('refreshModels').onclick=()=>guard(refreshStatus);$('modelSelect').onchange=()=>{localStorage.setItem('manga.model',$('modelSelect').value);updateControls();};
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
-function clearFolderScope(){activeFolder='';localStorage.removeItem('manga.folderScope');}
+function clearFolderScope(){activeFolder='';activeSessionIds=null;localStorage.removeItem('manga.folderScope');localStorage.removeItem('manga.visibleSessions');}
 async function addFolder(){
   if(busy)return;await saveSelected();if(busy)return;setBusy(true);notify('');$('progressPanel').hidden=false;
   try{
@@ -406,7 +433,7 @@ async function addFolder(){
       catch(error){errors.push(`${file.relative_path}: ${error.message}`);}
     }
     if(imported.length){
-      activeFolder=scan.folder;localStorage.setItem('manga.folderScope',activeFolder);localStorage.setItem('manga.folderPath',activeFolder);
+      replacePages(imported,scan.folder);localStorage.setItem('manga.folderPath',activeFolder);
       await openSession(imported[0]);
     }else await refreshPages();
     notify(`${imported.length}페이지 추가 · 기존 작업 재사용 ${reused}개 · 실패 ${errors.length}개`+(errors.length?'\n'+errors.slice(0,5).join('\n'):''),errors.length===0);
@@ -437,6 +464,7 @@ async function startBatch(){
       personality_id:$('personalitySelect').value,nsfw_id:$('nsfwSelect').value,
       explain_effects:$('explainEffects').checked,
       separate_vertical_lines:$('separateVerticalLines').checked,
+      default_text_style:quickTextStyle(),
       only_missing:!$('retranslateExisting').checked}});
     activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
   }catch(error){setBusy(false);throw error;}
@@ -450,19 +478,20 @@ async function downloadAll(){
     link.href=url;link.download='manga-translated.zip';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   }finally{setBusy(false);}
 }
-async function uploadComic(file){
+async function uploadComic(file,replace=true){
   if(file.size>512*1024*1024)throw Error('CBZ·ZIP 파일은 512MB 이하로 올려 주세요.');
   notify('만화책의 이미지 페이지를 파일명 순서로 추가하고 있습니다…');
   const form=new FormData();form.append('file',file);
   const result=await api('/api/archives/import',{method:'POST',body:form});
-  activeFolder=result.collection_id;localStorage.setItem('manga.folderScope',activeFolder);
+  if(replace&&result.session_ids.length)replacePages(result.session_ids,result.collection_id);
   if(result.session_ids.length){
     await acceptState(await api(`/api/sessions/${result.session_ids[0]}`),true);
     localStorage.setItem('manga.session',state.id);
   }
-  await refreshPages();
+  if(replace)await refreshPages();
   const failures=result.errors.length?'\n읽지 못한 페이지: '+result.errors.slice(0,3).map(e=>`${e.file}: ${e.error}`).join('\n'):'';
   notify(`${result.session_ids.length}페이지 추가 · 기존 작업 ${result.reused}페이지 재사용${failures}`,!result.errors.length);
+  return result;
 }
 async function importArchive(){
   const file=$('archiveInput').files[0];if(!file||busy)return;
@@ -484,6 +513,7 @@ async function refreshFonts(preferred){
   renderEditor();updateControls();
 }
 async function initialize(){
+  initializeQuickColors();
   const savedJob=localStorage.getItem('manga.job');if(savedJob)setBusy(true);
   try{
     voicePresets=await api('/api/voice-presets');
@@ -516,7 +546,7 @@ $('cancelJobButton').onclick=()=>guard(async()=>{
 $('batchTranslateButton').onclick=()=>guard(startBatch);
 $('downloadAllButton').onclick=()=>guard(downloadAll);
 $('downloadCbzButton').onclick=()=>guard(downloadCbz);
-$('readerButton').onclick=()=>guard(async()=>{if(busy)return;await saveSelected();if(busy)return;location.href=`/reader?scope=${encodeURIComponent(activeFolder)}&session=${encodeURIComponent(state?.id||'')}`;});
+$('readerButton').onclick=()=>guard(async()=>{if(busy)return;await saveSelected();if(busy)return;sessionStorage.setItem('manga.readerSessions',JSON.stringify(pageItems.map(p=>p.id)));location.href=`/reader?selection=1&scope=${encodeURIComponent(activeFolder)}&session=${encodeURIComponent(state?.id||'')}`;});
 $('archiveInput').onchange=()=>guard(importArchive);
 $('addFolderButton').onclick=()=>guard(addFolder);
 $('folderButton').onclick=()=>guard(async()=>{
@@ -531,6 +561,43 @@ $('folderPath').addEventListener('keydown',event=>{if(event.key==='Enter'){event
 $('showAllPages').onclick=()=>guard(async()=>{if(busy)return;await saveSelected();clearFolderScope();await refreshPages();});
 $('undoEditButton').onclick=()=>guard(undoEdit);$('deleteSelectedButton').onclick=()=>guard(deleteSelected);
 $('fontSelect').onchange=()=>{localStorage.setItem('manga.font',$('fontSelect').value);updateControls();notify('폰트를 선택했습니다. 미리보기 갱신 또는 원클릭 번역으로 적용하세요.',true);};
+function quickTextStyle(){
+  return {text_fill:$('quickColorMode').value,color_start:$('quickColorStart').value,color_end:$('quickColorEnd').value,gradient_direction:$('quickColorDirection').value};
+}
+function updateQuickColors(){
+  const style=quickTextStyle(),preview=$('quickColorPreview');
+  preview.style.backgroundImage=style.text_fill==='gradient'?`linear-gradient(${gradientDirections[style.gradient_direction][1]},${style.color_start},${style.color_end})`:'none';
+  preview.style.color=style.text_fill==='gradient'?'transparent':style.text_fill==='auto'?'#687089':style.color_start;
+  preview.style.textShadow=style.text_fill==='solid'&&style.color_start.toLowerCase()==='#ffffff'?'0 0 2px #333':'none';
+  localStorage.setItem('manga.defaultTextStyle',JSON.stringify(style));
+}
+function initializeQuickColors(){
+  $('quickColorDirection').innerHTML=Object.entries(gradientDirections).map(([id,item])=>`<option value="${id}">${item[0]}</option>`).join('');
+  try{
+    const saved=JSON.parse(localStorage.getItem('manga.defaultTextStyle')||'{}');
+    if(['auto','solid','gradient'].includes(saved.text_fill))$('quickColorMode').value=saved.text_fill;
+    if(/^#[0-9a-fA-F]{6}$/.test(saved.color_start))$('quickColorStart').value=saved.color_start;
+    if(/^#[0-9a-fA-F]{6}$/.test(saved.color_end))$('quickColorEnd').value=saved.color_end;
+    if(Object.hasOwn(gradientDirections,saved.gradient_direction))$('quickColorDirection').value=saved.gradient_direction;
+  }catch{}
+  updateQuickColors();
+}
+async function applyQuickColors(all=false){
+  if(busy||!state||(!all&&!selected()))return;
+  await saveSelected();if(busy)return;setBusy(true);
+  try{
+    const body={...quickTextStyle(),region_ids:all?null:[selectedId]};
+    await acceptState(await api(`/api/sessions/${state.id}/text-style`,{method:'POST',body}));
+    if(state.output_revision===state.revision){view='output';setActiveView();draw();}
+    await refreshPages();
+    notify(`${all?'현재 페이지 전체':'선택 말풍선'} 글자색을 변경했습니다.${state.output_revision===state.revision?'':' 미리보기 갱신으로 AI 채우기를 적용하세요.'}`,true);
+  }finally{setBusy(false);}
+}
+for(const id of ['quickColorMode','quickColorStart','quickColorEnd','quickColorDirection'])$(id).oninput=updateQuickColors;
+for(const [id,color] of [['quickBlack','#000000'],['quickWhite','#ffffff']])$(id).onclick=()=>{if(busy)return;$('quickColorMode').value='solid';$('quickColorStart').value=color;updateQuickColors();};
+$('quickAuto').onclick=()=>{if(busy)return;$('quickColorMode').value='auto';updateQuickColors();};
+$('applySelectedColor').onclick=()=>guard(()=>applyQuickColors(false));
+$('applyPageColor').onclick=()=>guard(()=>applyQuickColors(true));
 $('toneSelect').onchange=()=>{localStorage.setItem('manga.tone',$('toneSelect').value);notify('말투 설정을 바꿨습니다. 기존 대사는 이 대사 재번역을 누르거나 기존 번역 다시 번역을 선택해 적용하세요.',true);};
 for(const kind of ['personality','nsfw'])$(kind+'Select').onchange=()=>{localStorage.setItem('manga.'+kind,$(kind+'Select').value);updateVoicePreview();notify('기본 성향을 변경했습니다. 기존 대사는 재번역할 때 적용됩니다.',true);};
 $('contextNotes').oninput=()=>localStorage.setItem('manga.contextNotes',$('contextNotes').value);

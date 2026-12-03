@@ -13,6 +13,7 @@ from .text_evidence import has_text_layout
 from .text_regions import group_lines, reconcile_balloons
 from .ocr_cleanup import normalize_japanese_ocr
 from .color_text import detect_color_text, combine_color_regions
+from .outlined_text import detect_outlined_vertical
 
 MODEL_LOCK = threading.RLock()
 _detector = None
@@ -106,6 +107,9 @@ def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args
                 lines.append({'bbox':coords,'confidence':float(box.conf.item())})
         blocks=group_lines(lines,rgb,kept,separate_vertical_lines)
         regions=reconcile_balloons(kept,blocks,rgb,negative_text,min_confidence=max(.82,confidence))
+        if negative_text:
+            outlined = detect_outlined_vertical(rgb, lines)
+            regions = combine_color_regions(regions, outlined)
         return combine_color_regions(regions,detect_color_text(rgb))
 
 

@@ -28,7 +28,7 @@ from manga_translator.cancellation import CancelToken, JobCancelled
 from manga_translator.effects import is_excluded, is_effect
 from manga_translator import voice_prompts, comic_archives
 
-app = FastAPI(title='초대형소녀 역식툴', version='0.6.2')
+app = FastAPI(title='초대형소녀 역식툴', version='0.6.3')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -280,7 +280,7 @@ class RegionEdit(BaseModel):
     writing_mode: Literal['auto', 'horizontal', 'vertical', 'vertical_rl'] | None = None
     speaker: str | None = Field(default=None, max_length=80)
     effect_note: str | None = Field(default=None, max_length=1000)
-    inpaint_method: Literal['telea', 'lama'] | None = None
+    inpaint_method: Literal['auto', 'background', 'telea', 'lama'] | None = None
     erase_only: bool | None = None
     ink_mode: Literal['auto', 'dark_on_light', 'light_on_dark'] | None = None
 
@@ -442,6 +442,38 @@ def rebuild_ink(session_id: str, region_id: str):
         return storage.public(state)
 
 
+class TextStyle(BaseModel):
+    text_fill: Literal['auto', 'solid', 'gradient'] = 'auto'
+    color_start: str = Field(default='#14161c', pattern=r'^#[0-9a-fA-F]{6}$')
+    color_end: str = Field(default='#7856ff', pattern=r'^#[0-9a-fA-F]{6}$')
+    gradient_direction: Literal['down', 'up', 'right', 'left', 'down_right', 'up_left', 'down_left', 'up_right'] = 'down'
+
+
+class ApplyTextStyle(TextStyle):
+    region_ids: list[str] | None = None
+
+
+@app.post('/api/sessions/{session_id}/text-style')
+def apply_text_style(session_id: str, edit: ApplyTextStyle):
+    with storage.STATE_LOCK:
+        assert_idle(session_id)
+        state = storage.load(session_id)
+        if edit.region_ids is not None:
+            for region_id in edit.region_ids:
+                region_by_id(state, region_id)
+        targets = [region for region in state['regions'] if edit.region_ids is None or region['id'] in edit.region_ids]
+        changes = edit.model_dump(exclude={'region_ids'})
+        if any(any(region.get(key) != value for key, value in changes.items()) for region in targets):
+            storage.snapshot_edit(state, label='글자색 변경')
+            for region in targets:
+                region.update(changes)
+            state['revision'] += 1
+            storage.save(state)
+        if state['output_revision'] != state['revision']:
+            render_without_ai(state)
+        return storage.public(state)
+
+
 class JobRequest(BaseModel):
     action: str
     confidence: float = Field(default=.3, ge=.1, le=.95)
@@ -461,6 +493,7 @@ class JobRequest(BaseModel):
     personality_id: str = Field(default='', max_length=64)
     nsfw_id: str = Field(default='', max_length=64)
     explain_effects: bool = False
+    default_text_style: TextStyle | None = None
 
 
 def run_job(job_id, request):

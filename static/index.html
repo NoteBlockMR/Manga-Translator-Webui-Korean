@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>초대형소녀 역식툴</title>
-  <link rel="stylesheet" href="/static/style.css?v=0.6.2">
-  <link rel="stylesheet" href="/static/features.css?v=0.6.2">
-  <script src="/static/app.js?v=0.6.2" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=0.6.3">
+  <link rel="stylesheet" href="/static/features.css?v=0.6.3">
+  <script src="/static/app.js?v=0.6.3" defer></script>
 </head>
 <body>
   <header class="header">
@@ -72,6 +72,16 @@
 
     <aside class="inspector">
       <div class="section-title">번역 설정 <button id="refreshModels" class="text-button">새로고침</button></div>
+      <section class="quick-colors" aria-label="번역 글자색">
+        <strong>번역 글자색</strong>
+        <div class="color-buttons"><button id="quickBlack" type="button">검정</button><button id="quickWhite" type="button">흰색</button><button id="quickAuto" type="button">원본 색상</button></div>
+        <label for="quickColorMode">색상 방식</label><select id="quickColorMode"><option value="auto">원본 글자색 자동 유지</option><option value="solid">단색</option><option value="gradient">그라디언트</option></select>
+        <div class="mask-options"><label>시작색<input id="quickColorStart" type="color" value="#14161c"></label><label>끝색<input id="quickColorEnd" type="color" value="#7856ff"></label></div>
+        <label for="quickColorDirection">그라디언트 방향</label><select id="quickColorDirection"></select>
+        <div id="quickColorPreview" class="text-color-preview">가나다 · 글자색 미리보기</div>
+        <div class="color-buttons"><button id="applySelectedColor" type="button">선택 말풍선에 적용</button><button id="applyPageColor" type="button">현재 페이지 전체 적용</button></div>
+        <p class="help">설정한 색은 새로 감지하는 글자의 기본값입니다. 기존 글자는 적용 버튼을 누르세요.</p>
+      </section>
       <label class="field-label" for="modelSelect">Ollama 모델</label><select id="modelSelect"><option value="">연결 확인 중</option></select>
       <p id="ollamaNote" class="help">설치된 로컬 모델을 불러옵니다.</p>
       <label class="field-label" for="toneSelect">대사 말투</label><select id="toneSelect"><option value="preserve">원문 말투 유지 · 반말/존댓말 구분</option><option value="casual">반말로 번역</option><option value="polite">존댓말로 번역</option></select>

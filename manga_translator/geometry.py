@@ -119,6 +119,13 @@ def extract_ink(rgb, bubble, margin=3, expansion=1, polarity='auto'):
     gray = normalized_gray(rgb, bubble, polarity)
     ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
                                 cv2.THRESH_BINARY_INV, 35, 12)
+    # Adaptive thresholding leaves the solid centres of thick strokes unmasked.
+    # On flat interiors, compare against the dominant background as well.
+    samples = gray[safe > 0]
+    level = int(np.argmax(np.bincount(samples, minlength=256)))
+    flat = level >= 180 and np.mean(np.abs(samples.astype(float)-level) <= 12) >= .65
+    if flat:
+        ink[(gray < level-8) & (safe > 0)] = 255
     ink[safe == 0] = 0
     # Components touching the protected boundary often belong to the outline.
     edge = cv2.subtract(safe, cv2.erode(safe, np.ones((3, 3), np.uint8)))
@@ -127,7 +134,7 @@ def extract_ink(rgb, bubble, margin=3, expansion=1, polarity='auto'):
     area = np.count_nonzero(safe)
     for i in range(1, count):
         pixels = labels == i
-        if stats[i, cv2.CC_STAT_AREA] < 2 or stats[i, cv2.CC_STAT_AREA] > area * .18:
+        if stats[i, cv2.CC_STAT_AREA] < 2 or stats[i, cv2.CC_STAT_AREA] > area * (.65 if flat else .18):
             continue
         if np.any(edge[pixels]):
             continue

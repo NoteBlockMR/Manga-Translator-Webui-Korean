@@ -28,6 +28,71 @@ def create_page(client):
     return response.json()
 
 
+def test_clean_erase_repairs_old_automatic_mask_and_preserves_original(client):
+    rgb = np.full((120, 100, 3), 255, np.uint8)
+    rgb[15:45, 12:88] = 0
+    stream = io.BytesIO()
+    Image.fromarray(rgb).save(stream, format='PNG')
+    page = client.post('/api/upload', files={'file': ('thick.png', stream.getvalue(), 'image/png')}).json()
+    base = f"/api/sessions/{page['id']}"
+    region = client.post(base+'/regions', json={'bbox': [0, 0, 100, 120]}).json()['regions'][0]
+    state = storage.load(page['id'])
+    state['regions'][0]['ink_version'] = 1
+    storage.save(state)
+    Image.new('L', (100, 120), 0).save(storage.mask_path(state, region, 'ink'))
+    response = client.patch(base+f"/regions/{region['id']}?render=true",
+                            json={'inpaint_method': 'background', 'erase_only': True, 'text_kind': 'dialogue'})
+    assert response.status_code == 200
+    state = storage.load(page['id'])
+    assert state['regions'][0]['ink_version'] == 2
+    assert np.all(np.array(Image.open(storage.output_path(state))) == 255)
+    assert np.array_equal(np.array(storage.original(state)), rgb)
+
+
+def test_legacy_mask_upgrade_keeps_manually_painted_masks(client):
+    page = create_page(client)
+    region = client.post(f"/api/sessions/{page['id']}/regions", json={'bbox': [20, 20, 200, 250]}).json()['regions'][0]
+    state = storage.load(page['id'])
+    region = state['regions'][0]
+    region.update(ink_manual=True, ink_version=1)
+    painted = np.zeros((230, 180), np.uint8)
+    painted[40:50, 40:50] = 255
+    Image.fromarray(painted).save(storage.mask_path(state, region, 'ink'))
+    storage.ensure_ink_polarity(state, region)
+    assert np.array_equal(storage.mask(state, region, 'ink'), painted)
+    assert region['ink_version'] == 1
+
+
+def test_top_text_color_applies_to_selection_or_page_and_can_be_undone(client):
+    page = create_page(client)
+    base = f"/api/sessions/{page['id']}"
+    for box in ([20, 20, 100, 140], [120, 20, 220, 140]):
+        assert client.post(base+'/regions', json={'bbox': box}).status_code == 200
+    before = client.get(base).json()
+    first, second = before['regions']
+    result = client.post(base+'/text-style', json={'text_fill': 'solid', 'color_start': '#ffffff', 'region_ids': [first['id']]}).json()
+    assert result['regions'][0]['color_start'] == '#ffffff'
+    assert result['regions'][1]['text_fill'] == 'auto'
+    result = client.post(base+'/text-style', json={'text_fill': 'gradient', 'color_start': '#ff0000', 'color_end': '#0000ff', 'gradient_direction': 'right'}).json()
+    assert all(r['text_fill'] == 'gradient' and r['gradient_direction'] == 'right' for r in result['regions'])
+    restored = client.post(base+'/undo').json()
+    assert restored['regions'][0]['text_fill'] == 'solid'
+    assert restored['regions'][1]['text_fill'] == 'auto'
+    assert client.post(base+'/text-style', json={'color_start': 'invalid'}).status_code == 422
+    assert client.post(base+'/text-style', json={'region_ids': ['missing']}).status_code == 404
+
+
+def test_new_analysis_inherits_default_text_color_without_changing_existing_regions(client, monkeypatch):
+    from manga_translator import pipeline
+    page = create_page(client)
+    monkeypatch.setattr(pipeline.models, 'detect', lambda *args, **kwargs: [
+        {'bbox': [20, 20, 200, 280], 'bubble': np.full((260, 180), 255, np.uint8)}])
+    request = server.JobRequest(action='analyze', default_text_style={'text_fill': 'solid', 'color_start': '#ffffff'})
+    result = pipeline.process_page(page['id'], request, lambda *args: None)
+    assert result['regions'][0]['color_start'] == '#ffffff'
+    assert result['regions'][0]['text_fill'] == 'solid'
+
+
 def test_edit_render_download_and_export(client):
     state = create_page(client)
     base = f"/api/sessions/{state['id']}"
