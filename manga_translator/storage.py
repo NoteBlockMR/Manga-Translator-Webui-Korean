@@ -84,7 +84,9 @@ def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, 
     region = {'id': uuid.uuid4().hex[:12], 'bbox': bbox, 'confidence': confidence, 'refined': refined,
               'manual': manual, 'detection_source': 'manual' if manual else detection_source,
               'source': '', 'translation': '', 'enabled': True,
-              'margin': 3, 'expansion': 1, 'max_font': 42, 'font_id': '', 'warning': '', 'text_kind': 'auto'}
+              'margin': 3, 'expansion': 1, 'max_font': 42, 'font_id': '', 'warning': '', 'text_kind': 'auto',
+              'personality_id': '', 'nsfw_id': '', 'text_fill': 'auto',
+              'color_start': '#ff4d8d', 'color_end': '#7856ff', 'gradient_direction': 'down'}
     Image.fromarray(bubble).save(mask_path(state, region))
     ink = extract_ink(crop, bubble)
     region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble) else 'dark_on_light'
@@ -206,7 +208,11 @@ def render(state):
         x1, y1, x2, y2 = region['bbox']
         crop, warning = compose_region(output[y1:y2, x1:x2], mask(state, region),
                                        mask(state, region, 'ink'), region['translation'],
-                                       region['margin'], region['max_font'], region.get('font_id') or state.get('font_id', ''))
+                                       region['margin'], region['max_font'], region.get('font_id') or state.get('font_id', ''),
+                                       text_fill=region.get('text_fill', 'auto'),
+                                       color_start=region.get('color_start', '#ff4d8d'),
+                                       color_end=region.get('color_end', '#7856ff'),
+                                       gradient_direction=region.get('gradient_direction', 'down'))
         output[y1:y2, x1:x2] = crop
         region['warning'] = warning
     path = directory(state['id'])

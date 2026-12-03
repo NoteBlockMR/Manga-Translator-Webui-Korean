@@ -50,7 +50,34 @@ def wrap_text(text, font, width):
     return lines
 
 
-def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id=''):
+def apply_text_fill(rgba, mode, start, end, direction):
+    """Color only glyph pixels, with interpolation across the full text block."""
+    if mode == 'auto':
+        return rgba
+    if mode not in ('solid', 'gradient'):
+        raise ValueError('알 수 없는 글자 색상 모드입니다.')
+    def color(value):
+        if not re.fullmatch(r'#[0-9a-fA-F]{6}', value):
+            raise ValueError('글자 색상은 #RRGGBB 형식이어야 합니다.')
+        return np.array([int(value[i:i+2], 16) for i in (1, 3, 5)], dtype=np.float32)
+    first, last = color(start), color(end)
+    ys, xs = np.nonzero(rgba[:, :, 3])
+    if not len(xs):
+        return rgba
+    x = (xs-xs.min()) / max(1, int(xs.max()-xs.min()))
+    y = (ys-ys.min()) / max(1, int(ys.max()-ys.min()))
+    ramps = {'down': y, 'up': 1-y, 'right': x, 'left': 1-x,
+             'down_right': (x+y)/2, 'up_left': 1-(x+y)/2,
+             'down_left': (1-x+y)/2, 'up_right': (x+1-y)/2}
+    if direction not in ramps:
+        raise ValueError('알 수 없는 그라디언트 방향입니다.')
+    ramp = ramps[direction] if mode == 'gradient' else np.zeros_like(x)
+    rgba[ys, xs, :3] = np.round(first[None, :]*(1-ramp[:, None]) + last[None, :]*ramp[:, None]).astype(np.uint8)
+    return rgba
+
+
+def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
+                   text_fill='auto', color_start='#ff4d8d', color_end='#7856ff', gradient_direction='down'):
     """Erase only selected ink, then place complete text inside a safe rectangle."""
     safe = safe_mask(bubble, margin)
     rect = largest_rectangle(safe)
@@ -87,7 +114,7 @@ def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id=''):
     for index, line in enumerate(lines):
         left = x1 + (x2-x1-font.getlength(line)) / 2
         draw.text((left, top + index*line_height), line, font=font, fill=foreground)
-    rgba = np.array(layer)
+    rgba = apply_text_fill(np.array(layer), text_fill, color_start, color_end, gradient_direction)
     alpha = rgba[:, :, 3].astype(np.float32) / 255
     alpha[safe == 0] = 0
     output = np.round(cleaned * (1-alpha[:, :, None]) + rgba[:, :, :3] * alpha[:, :, None]).astype(np.uint8)

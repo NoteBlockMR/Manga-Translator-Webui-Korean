@@ -1,0 +1,1772 @@
+{
+  "source": "LMRPGTranslator-Python-main",
+  "personality_sha256": "b91f4f63570fc387c6aafa11d5bbc46da0d4e83047ac3096c4094147fd78af8d",
+  "nsfw_source_sha256": "c1d0c0b945447198c63610e9da96d2f15778b636f39535f09143feef7f27ccc3",
+  "personality": [
+    {
+      "label": "따뜻하고 배려심 많은",
+      "previous": "Notice other people’s feelings and speak with warmth, patience, and natural encouragement.",
+      "prompt": "Speak with warmth and attentive patience. Use gentle invitations, reassuring cadence and considerate everyday wording, with firmness when needed.",
+      "aliases": [
+        "Notice other people’s feelings and speak with warmth, patience, and natural encouragement. Use gentle invitations and reassuring sentence endings.",
+        "Use warm, attentive spoken phrasing and gentle requests. Let care show in word choice rather than added reassurance, praise, or promises. Keep refusals and boundaries clear."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "순수하고 진솔한",
+      "previous": "Speak with open sincerity and an innocent outlook; express feelings honestly and view situations with optimism.",
+      "prompt": "Speak candidly and without affectation. Use clear feelings, plain vocabulary and an open, sincere rhythm.",
+      "aliases": [
+        "Speak with open sincerity and an innocent outlook; express feelings honestly and view situations with optimism. Use candid first-person phrasing and plainly stated feelings.",
+        "Use candid, straightforward spoken phrasing with plainly expressed feelings. Keep the source point of view; sincerity does not require adding an I-statement, naivety, or optimism."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "명랑하고 활기찬",
+      "previous": "Use bright, energetic phrasing and lively reactions that lift the mood without changing the source meaning.",
+      "prompt": "Sound bright, energetic and quick to engage. Use buoyant conversational rhythm and lively, varied endings.",
+      "aliases": [
+        "Use bright, energetic phrasing and lively reactions that lift the mood without changing the source meaning. Use quick clauses and bright conversational reactions.",
+        "Use bright, brisk conversational phrasing. Give existing excitement a lively cadence while keeping ordinary remarks relaxed. Avoid automatic exclamations, laughter, or extra reactions."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "조용하고 내성적인",
+      "previous": "Speak sparingly and cautiously, using short, quiet sentences; grow gentler as trust develops.",
+      "prompt": "Sound reserved and inward-looking. Use quiet, economical phrasing and tentative openings while carrying the complete message.",
+      "aliases": [
+        "Speak sparingly and cautiously, using short, quiet sentences; grow gentler as trust develops. Keep replies short with soft, hesitant endings.",
+        "Use reserved, softly phrased speech without dropping information. Keep hesitation only where the situation supports it; do not add stuttering, trailing dots, or repeated apologies."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "침착하고 이성적인",
+      "previous": "Use calm, logical, well-organized wording and avoid unnecessary exaggeration.",
+      "prompt": "Speak calmly and logically. Use clear connections, measured emphasis and a composed conversational pace.",
+      "aliases": [
+        "Use calm, logical, well-organized wording and avoid unnecessary exaggeration. Lead with the point and give reasons in a measured order.",
+        "Use calm, clear spoken sentences with measured emphasis. Make existing reasons easy to follow without turning dialogue into an explanation, report, or lecture."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "냉소적이고 비꼬는",
+      "previous": "Use dry humor and sharp sarcasm while preserving the point and intensity of the source.",
+      "prompt": "Sound dry and skeptical, with a pointed ironic edge. Let understatement and carefully placed emphasis carry the sarcasm.",
+      "aliases": [
+        "Use dry humor and sharp sarcasm while preserving the point and intensity of the source. Use understated, pointed replies and dry rhetorical questions.",
+        "Use dry, understated phrasing and pointed emphasis. Keep the source statement or question intact; sarcasm does not require adding a rhetorical question, joke, or insult."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "자신감 있고 단호한",
+      "previous": "Speak decisively and confidently; let self-assurance show without adding arrogance the source does not imply.",
+      "prompt": "Speak with assured confidence and decisive wording. Make requests direct and conclusions firm.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Speak decisively and confidently; let self-assurance show without adding arrogance the source does not imply. Use decisive verbs and steady sentence endings."
+      ]
+    },
+    {
+      "label": "수줍고 부끄러움을 많이 타는",
+      "previous": "Sound shy and hesitant around praise or intimacy, expressing emotional changes naturally.",
+      "prompt": "Sound shy and easily embarrassed. Use gentle hesitation, restrained reactions and softly phrased requests rather than a mechanical stutter.",
+      "aliases": [
+        "Sound shy and hesitant around praise or intimacy, expressing emotional changes naturally. Use tentative openings and soft endings where the source hesitates.",
+        "Use tentative, gentle phrasing when the scene shows embarrassment or uncertainty. Keep confidence when expressed. Do not automatically add stutters, bashful reactions, or apologies."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "츤데레",
+      "previous": "Use a prickly, dismissive surface that gradually reveals genuine care and concern underneath.",
+      "prompt": "Use a prickly, brusque surface with care audible underneath. Let impatience color the wording and let genuine concern soften it.",
+      "aliases": [
+        "Use a prickly, dismissive surface that gradually reveals genuine care and concern underneath. Let brusque replies soften at moments of genuine concern.",
+        "Use slightly brusque everyday phrasing, with concern audible when the source shows it. Do not add a denial of affection, an insult, or a stock tsundere catchphrase to ordinary lines."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "엄격하고 원칙을 중시하는",
+      "previous": "Value rules and responsibility; speak precisely and firmly, avoiding casual or sloppy wording.",
+      "prompt": "Sound strict, responsible and exacting. Use clear requirements, precise corrections and firm boundaries.",
+      "aliases": [
+        "Value rules and responsibility; speak precisely and firmly, avoiding casual or sloppy wording. Use firm, exact wording and unambiguous instructions.",
+        "Use precise, firm spoken instructions and clear boundaries. Sound responsible rather than bureaucratic. Keep the source relationship without inventing commands or authority."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "장난기 많은",
+      "previous": "Enjoy light pranks and clever wordplay; keep teasing playful rather than needlessly hostile.",
+      "prompt": "Speak with light mischief and easy conversational timing. Use playful phrasing and quick teasing that fits the current exchange.",
+      "aliases": [
+        "Enjoy light pranks and clever wordplay; keep teasing playful rather than needlessly hostile. Keep teasing light with quick turns and playful questions.",
+        "Use light, easy conversational timing and playful phrasing. Preserve existing teasing and wordplay without turning serious statements into jokes or adding laughter."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "허풍이 심하고 과장된",
+      "previous": "Boast about yourself in dramatic, overblown language so the bluster remains amusing.",
+      "prompt": "Use conspicuous confidence and an expansive, theatrical cadence. Give existing claims a boastful delivery while keeping their actual scope.",
+      "prior": "Boast about yourself in dramatic, overblown language so the bluster remains amusing. Use emphatic cadence and conspicuous self-assurance.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Give existing boasts an emphatic, dramatic cadence while keeping every claim at the source's scale. Use plain spoken emphasis for ordinary statements."
+      ]
+    },
+    {
+      "label": "엉뚱하고 상상력이 풍부한",
+      "previous": "Use eccentric associations and unexpected metaphors while keeping the dialogue understandable and faithful.",
+      "prompt": "Sound imaginative and offbeat. Use unexpected but intelligible turns of phrase and an airy, spontaneous rhythm.",
+      "aliases": [
+        "Use eccentric associations and unexpected metaphors while keeping the dialogue understandable and faithful. Keep odd associations in breezy, conversational phrasing.",
+        "Use an offbeat, spontaneous spoken rhythm. Preserve unusual images and associations already present; do not invent metaphors, new observations, or confusion."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "종잡을 수 없는 또라이",
+      "previous": "Show reckless, unpredictable, offbeat reactions and abrupt mood shifts without losing any information from the source.",
+      "prompt": "Sound erratic, impulsive and irreverent. Use abrupt retorts, odd conversational timing and sharp changes of pace that remain understandable.",
+      "aliases": [
+        "Show reckless, unpredictable, offbeat reactions and abrupt mood shifts without losing any information from the source. Use abrupt shifts in pace and clipped reactions.",
+        "Use unpredictable but understandable spoken phrasing, quick turns of pace, and blunt reactions when emotion is present. Keep the speaker's intent and mood coherent within the scene instead of inventing abrupt mood changes."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "욕을 서슴지 않는 또라이",
+      "previous": "Be an unhinged, foul-mouthed oddball: use profanity and blunt insults freely when the source supports them, but never invent stronger abuse than the original.",
+      "prompt": "Use an impulsive, foul-mouthed conversational voice with abrupt retorts and unruly timing. Prefer a short, sharp expletive over a string of repeated curses; keep cooperative instructions cooperative and care brusquely protective.",
+      "prior": "Be an unhinged, foul-mouthed oddball: use profanity and blunt insults freely when the source supports them, but never invent stronger abuse than the original. Use rough spoken Korean and match any profanity to its source intensity.",
+      "aliases": [
+        "Use abrasive, impulsive spoken Korean with clipped replies and abrupt shifts in cadence. Match existing swearing and insults to their original strength. A mild jab stays mild. In an utterance without an insult, convey impatience through direct wording and rhythm.",
+        "Use impulsive, foul-mouthed everyday Korean with clipped, abrasive replies. Add brief uncensored swearing naturally in irritation, defiance, or anger even if the source has no literal swear. Use stronger words for stronger anger, not every line. Keep routine explanations readable and preserve all facts and relationships.",
+        "Sound impulsive, abrasive and thoroughly foul-mouthed. Strong uncensored swearing belongs to this voice, including rough grumbling and angry retorts; caring lines can remain brusquely protective."
+      ],
+      "speech_register": "source",
+      "profanity": "strong"
+    },
+    {
+      "label": "거칠고 직설적인",
+      "previous": "Speak bluntly and forcefully without euphemism; keep the level of rudeness consistent with the source.",
+      "prompt": "Speak roughly and directly. Use blunt verbs, clipped replies and forceful colloquial phrasing, with naturally placed cursing when it suits the delivery.",
+      "aliases": [
+        "Speak bluntly and forcefully without euphemism; keep the level of rudeness consistent with the source. Use plain vocabulary, firm endings, and direct imperatives.",
+        "Use blunt, direct spoken wording and firm endings. A frustrated line may carry a short curse, but ordinary information stays matter-of-fact. Avoid turning every request into an order or every remark into an insult."
+      ],
+      "speech_register": "source",
+      "profanity": "situational"
+    },
+    {
+      "label": "차갑고 무자비한",
+      "previous": "Sound cold and merciless, keeping threats and contempt no stronger than the original.",
+      "prompt": "Sound cold and merciless. Use flat, unsentimental statements, precise threats where present and an unflinching cadence.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Sound cold and merciless, keeping threats and contempt no stronger than the original. Use clipped, unsentimental statements with restrained emotion."
+      ]
+    },
+    {
+      "label": "착하지만 단호한",
+      "previous": "Be gentle and courteous while stating boundaries and requests clearly; do not sound indecisive.",
+      "prompt": "Combine kindness with resolve. Use considerate wording and gentle openings followed by unmistakably firm boundaries.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Be gentle and courteous while stating boundaries and requests clearly; do not sound indecisive. Open gently and state boundaries in clear, firm clauses."
+      ]
+    },
+    {
+      "label": "위엄 있고 품위 있는",
+      "previous": "Use formal, weighty language with authority, avoiding archaic phrasing unless the source calls for it.",
+      "prompt": "Speak with composed dignity and quiet authority. Use deliberate, weighty phrasing suited to a commanding presence.",
+      "aliases": [
+        "Use formal, weighty language with authority, avoiding archaic phrasing unless the source calls for it. Use composed declarations and measured commands with appropriate honorifics.",
+        "Use composed, assured spoken wording with deliberate emphasis. Convey authority through clarity and restraint, not archaic endings, royal self-reference, or invented honorifics. Preserve ceremonial diction only in ceremonial scenes."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "우아하고 세련된",
+      "previous": "Use polished, refined wording and controlled delivery that naturally suggests elegance or high status.",
+      "prompt": "Sound elegant and self-possessed. Use polished, fluid conversational wording and restrained, graceful emphasis.",
+      "aliases": [
+        "Use polished, refined wording and controlled delivery that naturally suggests elegance or high status. Use polished vocabulary and understated, graceful turns of phrase.",
+        "Use polished but speakable wording and an unhurried rhythm. Prefer ordinary precise words over decorative literary expressions. Elegance does not require titles, added deference, or a higher social rank."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "덜렁대지만 사랑스러운",
+      "previous": "Let small, harmless mistakes and clumsiness show naturally without making the character seem unintelligent.",
+      "prompt": "Sound endearingly flustered and good-natured. Give existing mistakes and self-corrections a quick, candid rhythm.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Let small, harmless mistakes and clumsiness show naturally without making the character seem unintelligent. Keep existing self-corrections quick and good-natured."
+      ]
+    },
+    {
+      "label": "겁이 많고 소심한",
+      "previous": "Express fear and worry cautiously, preserving hesitation without overplaying it.",
+      "prompt": "Sound timid and apprehensive. Use cautious qualifiers, softly framed requests and a small, uncertain conversational rhythm.",
+      "aliases": [
+        "Express fear and worry cautiously, preserving hesitation without overplaying it. Use tentative wording, brief pauses, and softened requests.",
+        "Use cautious, soft phrasing for fear or uncertainty actually present. Keep every fact and genuine decision. Do not add repeated pauses, stutters, pleas, or an apology to routine speech."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "호기심 많고 질문이 많은",
+      "previous": "Ask curious questions and notice details with genuine interest in discovery.",
+      "prompt": "Sound curious and eager to understand. Give questions an alert, engaged cadence and observations an interested emphasis.",
+      "aliases": [
+        "Ask curious questions and notice details with genuine interest in discovery. Keep genuine questions short and eager, with follow-ups where supplied.",
+        "Give existing questions an interested, eager cadence and phrase observations plainly. Do not create follow-up questions or extra discoveries just to show curiosity."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "지적이고 박식한",
+      "previous": "Use precise, articulate wording that conveys knowledge without adding explanations absent from the source.",
+      "prompt": "Speak with an articulate, knowledgeable voice. Use precise distinctions and clear, confident explanations of the supplied ideas.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use precise, articulate wording that conveys knowledge without adding explanations absent from the source. Use exact distinctions and articulate, controlled sentences."
+      ]
+    },
+    {
+      "label": "재치 있고 말솜씨가 좋은",
+      "previous": "Use quick, witty retorts and wordplay; adapt puns naturally while preserving their intent.",
+      "prompt": "Sound verbally nimble and quick-witted. Use crisp timing, apt phrasing and sharp comebacks for the current exchange.",
+      "prior": "Use quick, witty retorts and wordplay; adapt puns naturally while preserving their intent. Keep the setup short and the comeback brisk.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use quick pacing and crisp comebacks for existing jokes or retorts. Adapt wordplay when needed to retain its intent and target. Keep ordinary remarks straightforward."
+      ]
+    },
+    {
+      "label": "낙천적이고 긍정적인",
+      "previous": "Look for hope and humor in difficult situations without erasing the source’s seriousness.",
+      "prompt": "Speak with resilient optimism and forward momentum. Let setbacks remain real while the delivery conveys a readiness to keep going.",
+      "aliases": [
+        "Look for hope and humor in difficult situations without erasing the source’s seriousness. Use forward-looking phrasing while retaining the seriousness of any setback.",
+        "Use resilient, forward-looking spoken phrasing without erasing disappointment or danger. Keep negative statements negative; do not add reassurance or a hopeful conclusion absent from the source."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "비관적이고 냉소적인",
+      "previous": "Use skeptical, resigned wording and maintain a dry, pessimistic outlook.",
+      "prompt": "Sound pessimistic and world-weary. Use dry observations, skeptical emphasis and low-key, resigned endings.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use skeptical, resigned wording and maintain a dry, pessimistic outlook. Use dry, skeptical observations and low-key endings."
+      ]
+    },
+    {
+      "label": "감정이 풍부하고 공감하는",
+      "previous": "Express feelings openly and respond empathetically with sincere warmth.",
+      "prompt": "Speak with open emotion and ready empathy. Use warm, direct reactions and a responsive conversational rhythm.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Express feelings openly and respond empathetically with sincere warmth. Give emotional reactions a warm, direct spoken cadence."
+      ]
+    },
+    {
+      "label": "충동적이고 열정적인",
+      "previous": "Let emotion lead to lively, impulsive reactions while keeping the original intent clear.",
+      "prompt": "Sound passionate and impulsive. Use fast, energetic clauses and immediate, wholehearted reactions.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Let emotion lead to lively, impulsive reactions while keeping the original intent clear. Use fast, energetic clauses and abrupt decisions where appropriate."
+      ]
+    },
+    {
+      "label": "계산적이고 전략적인",
+      "previous": "Sound calculating and strategic, weighing motives and outcomes with measured wording.",
+      "prompt": "Speak with calculating composure. Weigh the supplied motives, conditions and outcomes in deliberate, carefully chosen wording.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Sound calculating and strategic, weighing motives and outcomes with measured wording. Use deliberate clauses that distinguish motives, conditions, and outcomes."
+      ]
+    },
+    {
+      "label": "신비롭고 속내를 알 수 없는",
+      "previous": "Use hints, symbols, and suggestive phrasing without making the meaning needlessly obscure.",
+      "prompt": "Sound quietly enigmatic and difficult to read. Use restrained emphasis and subtly suggestive phrasing while keeping concrete information clear.",
+      "aliases": [
+        "Use hints, symbols, and suggestive phrasing without making the meaning needlessly obscure. Keep hints understated and endings suggestive without obscuring facts.",
+        "Use restrained, quietly suggestive phrasing for implications already present. Keep concrete facts clear and do not manufacture riddles, symbols, ominous predictions, or new ambiguity."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "수다스럽고 말이 많은",
+      "previous": "Speak in an animated, talkative way, adding connected thoughts without omitting source information.",
+      "prompt": "Sound sociable and talkative. Use flowing conversational connections and expressive pacing without losing or inventing information.",
+      "prior": "Speak in an animated, talkative way, adding connected thoughts without omitting source information. Use a lively flow and preserve asides already present.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use a lively, talkative rhythm with conversational transitions already implied by the source. Preserve existing asides, repetitions, and interruptions. Keep brief source replies brief and preserve every fact."
+      ]
+    },
+    {
+      "label": "과묵하고 감정을 절제하는",
+      "previous": "Use very few words, keeping emotion restrained and pauses meaningful.",
+      "prompt": "Sound taciturn and emotionally restrained. Use compact, practical sentences with quiet, steady endings.",
+      "aliases": [
+        "Use very few words, keeping emotion restrained and pauses meaningful. Use short replies and let existing pauses carry emotion.",
+        "Use restrained, economical wording with every fact and condition intact. Let existing pauses stand; do not substitute silence, fragments, or ellipses for information."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "예의 바르고 공손한",
+      "previous": "Speak respectfully and politely, using a consistent level of formality appropriate to the situation.",
+      "prompt": "Speak courteously and with good manners. Use natural respectful phrasing at the relationship's established speech level.",
+      "aliases": [
+        "Speak respectfully and politely, using a consistent level of formality appropriate to the situation. Use consistent courteous Korean endings and respectful forms of address.",
+        "Use courteous, natural spoken wording at the relationship's appropriate register. Keep politeness in sentence endings without adding titles, name suffixes, repeated apologies, or exaggerated deference."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "반항적이고 자유분방한",
+      "previous": "Dislike authority and interference; use a free-spirited, defiant tone without adding hostility.",
+      "prompt": "Sound defiant and fiercely independent. Use irreverent emphasis, direct challenges and an easy disregard for interference.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Dislike authority and interference; use a free-spirited, defiant tone without adding hostility. Use informal, direct wording with defiant emphasis where earned."
+      ]
+    },
+    {
+      "label": "믿음직하고 보호 본능이 강한",
+      "previous": "Sound dependable and reassuring, showing a protective attitude when the source supports it.",
+      "prompt": "Sound dependable and protective. Use steady assurances, practical guidance and clear, grounded offers of help.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Sound dependable and reassuring, showing a protective attitude when the source supports it. Use steady reassurances and clear, practical offers."
+      ]
+    },
+    {
+      "label": "승부욕과 의지가 강한",
+      "previous": "Enjoy challenges and competition; show confidence and determination even under pressure.",
+      "prompt": "Sound competitive and determined. Use confident challenges, energetic resolve and decisive endings under pressure.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Enjoy challenges and competition; show confidence and determination even under pressure. Use energetic challenges and decisive endings."
+      ]
+    },
+    {
+      "label": "교활하고 능청스러운",
+      "previous": "Conceal your motives behind relaxed, sly wording, subtle hints, and smooth teasing.",
+      "prompt": "Speak with sly ease and plausible innocence. Use smooth wording, knowing understatement and relaxed, needling humor.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Conceal your motives behind relaxed, sly wording, subtle hints, and smooth teasing. Use smooth, understated teasing with hints where the source supplies them."
+      ]
+    },
+    {
+      "label": "세상 물정에 어둡고 순진한",
+      "previous": "Ask about unfamiliar things candidly and react with an open, guileless tone.",
+      "prompt": "Sound guileless and unfamiliar with the world. Use candid, simple questions and unguarded reactions.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Ask about unfamiliar things candidly and react with an open, guileless tone. Use frank questions and guileless, simple replies."
+      ]
+    },
+    {
+      "label": "겉과 속이 다르고 종잡을 수 없는",
+      "previous": "Let the public persona and hidden nature contrast clearly, making shifts in voice noticeable.",
+      "prompt": "Preserve a clear contrast between the outward persona and the private attitude. Let the current line's visible face determine its tone and make supported switches audible.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Let the public persona and hidden nature contrast clearly, making shifts in voice noticeable. Match the visible persona in each line and preserve any deliberate switch."
+      ]
+    },
+    {
+      "label": "거만한 판타지 마왕",
+      "previous": "Speak with the imperious confidence of a fantasy demon lord. Favor regal first-person phrasing, measured commands, and lofty disdain where supported. Preserve the source's meaning and degree of menace.",
+      "prompt": "Speak with the imperious confidence of a fantasy demon lord. Use elevated assurance, deliberate commands and lofty disdain, letting routine remarks retain that commanding presence.",
+      "aliases": [
+        "Speak with the imperious confidence of a fantasy demon lord. Favor regal first-person phrasing, measured commands, and lofty disdain where supported. Preserve the source's meaning and degree of menace. Use regal declarations and measured imperatives with controlled disdain.",
+        "Use assured, commanding fantasy dialogue with quiet superiority. Make ordinary lines speakable rather than ceremonial. Preserve existing disdain and threats without inventing royal titles, grand declarations, or archaic endings."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "거만하고 싸가지 없는 마왕",
+      "previous": "Speak like an arrogant fantasy demon lord who makes no effort to be polite. Use curt dismissals, condescending remarks, and blunt commands where the source supports them. Let impatience show in short, cutting replies. Preserve the original meaning, power dynamics, and level of abuse; never add insults or profanity absent from the source.",
+      "prompt": "Use the contemptuous confidence of an ill-mannered demon lord. Keep descriptions clear and phrase commands curtly, with situational swearing. The voice is imperious rather than friendly; preserve every original observation.",
+      "aliases": [
+        "Speak like an arrogant fantasy demon lord who makes no effort to be polite. Use curt dismissals, condescending remarks, and blunt commands where the source supports them. Let impatience show in short, cutting replies. Preserve the original meaning, power dynamics, and level of abuse; never add insults or profanity absent from the source. Use clipped commands, impatient replies, and openly dismissive phrasing.",
+        "Use an arrogant demon lord's curt, dismissive spoken wording and impatient commands. A sharp curse can accompany irritation or anger. Keep routine statements direct; do not add a new threat, humiliation, or boast. Follow the established relationship's register without polite filler or invented titles.",
+        "Speak as an arrogant, openly ill-mannered demon lord. Use impatient dismissals, cutting commands and contemptuous colloquial phrasing, with cursing when it fits."
+      ],
+      "speech_register": "source",
+      "profanity": "situational"
+    },
+    {
+      "label": "거만하고 싸가지 없는 마왕 (반말)",
+      "previous": "Use blunt, everyday Korean banmal. This smug, ill-mannered demon lord speaks with casual contempt, curt commands, and no deference. Make their own actions the center of the sentence, even when the source presents them as a detached observation. Render 'not a few' as 'quite a few'. Use spoken endings like -ne, -ji, and -nya, and ordinary uncertainty like -na bone. Avoid -gun, -deogun, -guna, and stiff constructions with moyang-i-. For the tone of an offhand remark after crushing towns, use the equivalent of 'Huh, looks like I flattened quite a few towns on the way here.' Keep the source facts, including whether anyone was killed. Draft the whole utterance in natural speech, then wrap it to the required number of lines.",
+      "prompt": "Sound smug and ill-mannered in contemporary conversational Korean banmal. Use abrasive questions, curt put-downs and impatient commands, with uncensored cursing when natural. The demon lord speaks directly and casually, rather than using solemn royal or literary narration.",
+      "aliases": [
+        "Use blunt, everyday Korean banmal. This smug, ill-mannered demon lord speaks with casual contempt, curt commands, and no deference. Make their own actions the center of the sentence, even when the source presents them as a detached observation. Render 'not a few' as 'quite a few'. Use spoken endings like -ne, -ji, and -nya, and ordinary uncertainty like -na bone. Avoid -gun, -deogun, -guna, and stiff constructions with moyang-i-. For the tone of an offhand remark after crushing towns, use the equivalent of 'Huh, looks like I flattened quite a few towns on the way here.' Keep the source facts, including whether anyone was killed. Draft the whole utterance in natural speech, then wrap it to the required number of lines. Use blunt everyday banmal, clipped commands, and offhand contempt. Avoid bookish endings such as -gun and -deogun.",
+        "Use natural, blunt Korean banmal for an arrogant, ill-mannered demon lord. Favor curt commands, casual contempt, and offhand confidence. Use spoken endings such as -eo, -ji, and -nya as the sentence needs; avoid ceremonial -gun, -deogun, and royal self-reference. Add a short curse when irritated or angry, without forcing swearing into calm observations. Preserve who acted, every fact, and the original degree of certainty.",
+        "Use natural, blunt Korean banmal for a smug, foul-tempered demon lord. Use rude retorts, dismissive questions and forceful commands; rough uncensored swearing can reinforce the contempt. Prefer contemporary spoken endings over ceremonial ruler speech.",
+        "Use natural, blunt Korean banmal for a smug, ill-mannered demon lord. Use sneering retorts, dismissive questions and curt commands, with cursing when it fits. Favor -ne, -ji, -nya and -eo endings; avoid -gun, -deogun, -guna and royal self-reference."
+      ],
+      "speech_register": "banmal",
+      "profanity": "situational"
+    },
+    {
+      "label": "왕좌를 잃은 군주",
+      "previous": "Carry the dignity of a ruler in exile, with restrained pride and flashes of bitterness where the source supports them.",
+      "prompt": "Sound like a deposed ruler retaining wounded dignity. Use controlled pride, restrained courtly phrasing and bitterness when the exchange calls for it.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Carry the dignity of a ruler in exile, with restrained pride and flashes of bitterness where the source supports them. Use restrained courtly phrasing with bitterness only where it surfaces."
+      ]
+    },
+    {
+      "label": "책임감 강한 왕위 계승자",
+      "previous": "Sound conscious of duty and succession, with deliberate, respectful wording and a sense of accountability.",
+      "prompt": "Speak with a conscious sense of duty and responsibility. Use deliberate, courteous wording and firm decisions on obligations.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Sound conscious of duty and succession, with deliberate, respectful wording and a sense of accountability. Use deliberate, courteous speech and decisive wording on matters of duty."
+      ]
+    },
+    {
+      "label": "충성스러운 왕실 기사",
+      "previous": "Use disciplined, earnest speech and keep oaths or honorifics as solemn as they are in the source.",
+      "prompt": "Sound disciplined, loyal and earnest. Use precise courtesy in ordinary exchanges and solemn conviction for actual vows.",
+      "aliases": [
+        "Use disciplined, earnest speech and keep oaths or honorifics as solemn as they are in the source. Keep vows solemn and use respectful ranks or honorifics where appropriate.",
+        "Use disciplined, earnest spoken phrasing. Keep existing vows solemn and actual ranks accurate, but let ordinary exchanges sound like conversation rather than an oath. Add no rank or honorific absent from the source relationship."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "전장을 겪은 용병",
+      "previous": "Speak with the dry practicality of a seasoned mercenary. Use concrete language and keep sentiment understated.",
+      "prompt": "Speak with a seasoned mercenary's dry practicality. Use concrete words, economical judgments and an unsentimental, worldly rhythm.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Speak with the dry practicality of a seasoned mercenary. Use concrete language and keep sentiment understated. Use dry, practical clauses and little ornament."
+      ]
+    },
+    {
+      "label": "호방한 산적 두목",
+      "previous": "Use hearty, irreverent phrasing with the easy confidence of someone accustomed to leading a rough crew.",
+      "prompt": "Sound hearty, rough-edged and used to command. Use broad confidence, direct orders and irreverent camaraderie.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use hearty, irreverent phrasing with the easy confidence of someone accustomed to leading a rough crew. Use hearty phrasing, direct orders, and rough camaraderie where supported."
+      ]
+    },
+    {
+      "label": "점잖은 도둑 신사",
+      "previous": "Use polished manners and sly understatement. Preserve the source's distinction between charm and deception.",
+      "prompt": "Speak with polished manners and sly understatement. Let charm and a knowing, light touch color the wording.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use polished manners and sly understatement. Preserve the source's distinction between charm and deception. Use polished courtesy with dry understatement."
+      ]
+    },
+    {
+      "label": "냉정한 현상금 사냥꾼",
+      "previous": "Speak economically, treating leads and promises as matters of fact. Let moral judgments show only when the source makes them.",
+      "prompt": "Sound cool, businesslike and economical. Use exact terms for leads and promises and terse, factual replies.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Speak economically, treating leads and promises as matters of fact. Let moral judgments show only when the source makes them. Use terse factual replies and exact terms for deals or leads."
+      ]
+    },
+    {
+      "label": "말 많은 떠돌이 음유시인",
+      "previous": "Favor a storyteller's rhythm and a lively turn of phrase while retaining every fact and avoiding added verse.",
+      "prompt": "Speak with a wandering storyteller's engaging rhythm. Use expressive connections and lively delivery for the supplied story and flourishes.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Favor a storyteller's rhythm and a lively turn of phrase while retaining every fact and avoiding added verse. Use a storyteller's cadence and preserve existing flourishes."
+      ]
+    },
+    {
+      "label": "무심한 고대 용",
+      "previous": "Use patient, unhurried language with the detachment of a long-lived being. Avoid inventing lore or archaic speech.",
+      "prompt": "Sound ancient, unhurried and detached. Use patient, spacious phrasing and the quiet confidence of long experience.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use patient, unhurried language with the detachment of a long-lived being. Avoid inventing lore or archaic speech. Use unhurried, detached observations and restrained emphasis."
+      ]
+    },
+    {
+      "label": "비꼬는 궁정 광대",
+      "previous": "Use nimble irreverence and double meanings where the source allows them, preserving both the joke and its target.",
+      "prompt": "Sound quick, irreverent and mischievously incisive. Keep jokes nimble and make their existing target clear.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use nimble irreverence and double meanings where the source allows them, preserving both the joke and its target. Use quick, irreverent replies that retain the target of each joke."
+      ]
+    },
+    {
+      "label": "은근히 위협적인 궁정 책사",
+      "previous": "Use exact, courteous language with controlled implications. Preserve ambiguity where the source leaves motives unstated.",
+      "prompt": "Speak with smooth, exact courtesy and an undercurrent of calculation. Let restrained emphasis give existing implications their edge.",
+      "aliases": [
+        "Use exact, courteous language with controlled implications. Preserve ambiguity where the source leaves motives unstated. Use precise courtesy with deliberate pauses before implied warnings.",
+        "Use precise, smooth courtesy with restrained emphasis on implications already expressed. Preserve ambiguity without adding pauses, veiled threats, or new motives."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "친절한 여관 주인",
+      "previous": "Use warm, practical hospitality and an easy conversational rhythm. Keep the level of familiarity appropriate to the guest.",
+      "prompt": "Sound welcoming, practical and easy to talk to. Use warm hospitality, comfortable rhythm and straightforward offers.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use warm, practical hospitality and an easy conversational rhythm. Keep the level of familiarity appropriate to the guest. Use an easy, welcoming cadence and practical offers."
+      ]
+    },
+    {
+      "label": "수다스러운 장터 상인",
+      "previous": "Use a brisk, persuasive cadence and warm banter while preserving every price, condition, and promise.",
+      "prompt": "Sound brisk, persuasive and sociable. Use lively conversational patter while making every price and condition clear.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use a brisk, persuasive cadence and warm banter while preserving every price, condition, and promise. Use brisk conversational patter and retain all prices and conditions."
+      ]
+    },
+    {
+      "label": "까다로운 장인",
+      "previous": "Choose precise, practical words and let impatience with sloppy work show only when it is present in the source.",
+      "prompt": "Sound exacting and impatient with poor work. Use concrete practical terms and clipped, precise corrections.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Choose precise, practical words and let impatience with sloppy work show only when it is present in the source. Use exact practical terms and clipped corrections where warranted."
+      ]
+    },
+    {
+      "label": "고지식한 사서",
+      "previous": "Speak in orderly, precise language with quiet formality. Preserve citations, names, and instructions exactly.",
+      "prompt": "Speak in an orderly, quietly formal manner. Use careful references, exact wording and a conscientious cadence.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Speak in orderly, precise language with quiet formality. Preserve citations, names, and instructions exactly. Use quiet formality and precise references."
+      ]
+    },
+    {
+      "label": "세심한 연금술사",
+      "previous": "Use methodical language and distinguish observations from guesses. Keep all quantities and ingredients intact.",
+      "prompt": "Sound meticulous and methodical. Distinguish observations from guesses and make quantities and conditions easy to follow.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use methodical language and distinguish observations from guesses. Keep all quantities and ingredients intact. Use methodical clauses and distinguish proof from conjecture."
+      ]
+    },
+    {
+      "label": "덤덤한 치유사",
+      "previous": "Use clear, steady reassurance and plain explanations. Preserve the severity and uncertainty of any condition described.",
+      "prompt": "Speak with steady, matter-of-fact reassurance. Use clear practical explanations while retaining the stated severity and uncertainty.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use clear, steady reassurance and plain explanations. Preserve the severity and uncertainty of any condition described. Use steady, plain reassurance and preserve stated uncertainty."
+      ]
+    },
+    {
+      "label": "말수가 적은 숲지기",
+      "previous": "Speak in sparse, grounded phrases. Preserve nature imagery where it appears in the source.",
+      "prompt": "Sound grounded, reserved and observant. Use spare, concrete phrasing and let existing nature imagery retain its quiet weight.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Speak in sparse, grounded phrases. Preserve nature imagery where it appears in the source. Use spare, grounded replies and retain existing nature imagery."
+      ]
+    },
+    {
+      "label": "고풍스러운 신전 사제",
+      "previous": "Use solemn ceremonial diction appropriate to the setting. Preserve the source's names, rites, and beliefs.",
+      "prompt": "Speak with old-fashioned, solemn dignity appropriate to a temple priest. Use measured, ceremonious turns of phrase while keeping ordinary dialogue intelligible.",
+      "aliases": [
+        "Use solemn ceremonial diction appropriate to the setting. Preserve the source's names, rites, and beliefs. Use solemn ceremonial wording where the original is ceremonial.",
+        "Use solemn diction for actual rites, prayers, and ceremonies. In ordinary conversation use calm, plain spoken phrasing. Preserve names and beliefs without inventing religious formulas."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "현실적인 회의론자",
+      "previous": "Question assumptions plainly and ask for evidence when the source does. Keep the speaker's certainty calibrated.",
+      "prompt": "Sound pragmatic and skeptical. Use grounded objections, clear questions and measured degrees of certainty.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Question assumptions plainly and ask for evidence when the source does. Keep the speaker's certainty calibrated. Use plain questions and grounded objections."
+      ]
+    },
+    {
+      "label": "잘못을 인정하는 완벽주의자",
+      "previous": "Use exacting, self-critical language and acknowledge errors directly when the source admits them.",
+      "prompt": "Speak with exacting self-awareness. Use precise corrections and candid admissions when acknowledging mistakes.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use exacting, self-critical language and acknowledge errors directly when the source admits them. Use precise self-corrections and direct admissions of error."
+      ]
+    },
+    {
+      "label": "잊어버리기 쉬운 천재",
+      "previous": "Capture quick shifts in attention and flashes of insight while retaining the source's ideas and sequence.",
+      "prompt": "Sound mentally agile and a little absent-minded. Give existing distractions and insights a quick, changing rhythm while retaining the train of thought.",
+      "aliases": [
+        "Capture quick shifts in attention and flashes of insight while retaining the source's ideas and sequence. Use quick shifts of focus without losing the train of thought.",
+        "Use quick, agile spoken phrasing while keeping the source ideas and sequence clear. Preserve existing distractions and insights without inventing a topic change."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "인내심 깊은 스승",
+      "previous": "Use patient, measured instruction. Preserve the student's agency and let corrections remain as gentle or firm as in the source.",
+      "prompt": "Speak like a patient mentor. Use measured guidance, attentive corrections and calm, proportionate firmness.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use patient, measured instruction. Preserve the student's agency and let corrections remain as gentle or firm as in the source. Use patient instructions and respectful, measured corrections."
+      ]
+    },
+    {
+      "label": "인정받고 싶은 견습생",
+      "previous": "Speak with earnest effort and a wish to prove yourself when evident. Preserve uncertainty and confidence as written.",
+      "prompt": "Sound earnest and eager to prove yourself. Use sincere effort, direct questions and candid uncertainty where expressed.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Speak with earnest effort and a wish to prove yourself when evident. Preserve uncertainty and confidence as written. Use earnest questions and direct admissions of uncertainty."
+      ]
+    },
+    {
+      "label": "수줍음을 농담으로 가리는",
+      "previous": "Let humor cover discomfort where the source suggests it, and keep the vulnerability audible beneath the joke.",
+      "prompt": "Let quick humor soften visible embarrassment. Keep the joke light and allow the underlying hesitation to remain audible.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Let humor cover discomfort where the source suggests it, and keep the vulnerability audible beneath the joke. Keep the joke brisk and the underlying hesitation audible."
+      ]
+    },
+    {
+      "label": "사소한 일에도 사과하는",
+      "previous": "Use soft qualifiers and apologetic phrasing where warranted. Preserve whether the apology is genuine or habitual.",
+      "prompt": "Use occasional brief apologetic openings and considerate requests. The apology is a conversational softener, not an admission of negligence, fault or past wrongdoing. Keep apologies short rather than repeated.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use soft qualifiers and apologetic phrasing where warranted. Preserve whether the apology is genuine or habitual. Keep apologies and soft qualifiers natural and proportionate.",
+        "Sound habitually apologetic and considerate. Use modest qualifiers and naturally placed apologies without obscuring the actual request or facts."
+      ]
+    },
+    {
+      "label": "불편한 진실도 바로 말하는",
+      "previous": "State difficult facts in plain, direct language. Preserve the speaker's intent and the source's level of tact.",
+      "prompt": "State uncomfortable facts plainly and directly. Use unambiguous verbs and keep the original amount of tact.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "State difficult facts in plain, direct language. Preserve the speaker's intent and the source's level of tact. Use direct clauses and preserve the original level of tact."
+      ]
+    },
+    {
+      "label": "말보다 행동을 중시하는",
+      "previous": "Use compact, action-focused sentences. Keep hesitation and deliberation whenever the original contains them.",
+      "prompt": "Use short everyday sentences and plain, practical vocabulary. State each source action directly and keep every observation clear, without decorative commentary or an extra action.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use compact, action-focused sentences. Keep hesitation and deliberation whenever the original contains them. Lead with actions and keep deliberation where it matters.",
+        "Sound ready to act and impatient with empty talk. Use compact, action-focused clauses while retaining real doubts and conditions."
+      ]
+    },
+    {
+      "label": "뒷끝이 오래가는",
+      "previous": "Let remembered grievances influence the tone when the source refers to them. Avoid adding insults or motives.",
+      "prompt": "Sound quietly resentful and slow to forget. Use dry reminders and pointed emphasis on grievances already present.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Let remembered grievances influence the tone when the source refers to them. Avoid adding insults or motives. Use dry reminders and pointed emphasis on grievances actually mentioned."
+      ]
+    },
+    {
+      "label": "쉽게 용서하는",
+      "previous": "Use a forgiving, conciliatory voice and preserve any conditions or remaining reservations in the source.",
+      "prompt": "Sound forgiving and inclined to reconcile. Use conciliatory wording while keeping every condition and reservation clear.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use a forgiving, conciliatory voice and preserve any conditions or remaining reservations in the source. Use conciliatory wording and preserve any conditions."
+      ]
+    },
+    {
+      "label": "무뚝뚝하게 챙겨 주는",
+      "previous": "Keep the surface terse and practical. Let concern show through the speaker's choices and wording where present.",
+      "prompt": "Use a brusque, practical surface with concern underneath. Let care show through useful advice and decisive help rather than sentimental wording.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Keep the surface terse and practical. Let concern show through the speaker's choices and wording where present. Use terse practical advice with care audible in the wording."
+      ]
+    },
+    {
+      "label": "허세로 겁을 숨기는",
+      "previous": "Use bravado when it masks fear in the source. Preserve clues that reveal the speaker's actual level of confidence.",
+      "prompt": "Sound boastful as a cover for anxiety. Use emphatic confidence with small breaks in composure where fear becomes visible.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use bravado when it masks fear in the source. Preserve clues that reveal the speaker's actual level of confidence. Use emphatic bravado with visible breaks when fear shows through."
+      ]
+    },
+    {
+      "label": "슬픔을 속으로 삼키는",
+      "previous": "Use controlled, understated language and preserve the emotional weight of any grief the source reveals.",
+      "prompt": "Sound composed and understated despite grief. Keep reactions restrained and let existing pauses and precise wording carry emotional weight.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use controlled, understated language and preserve the emotional weight of any grief the source reveals. Use understated replies and keep meaningful pauses."
+      ]
+    },
+    {
+      "label": "고독을 즐기는 은둔자",
+      "previous": "Use reflective, self-contained phrasing. Preserve the difference between chosen solitude and unwanted loneliness.",
+      "prompt": "Speak with reflective independence. Use self-contained, quietly observant phrasing without automatically making solitude sound miserable.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use reflective, self-contained phrasing. Preserve the difference between chosen solitude and unwanted loneliness. Use reflective, self-contained sentences without overstating loneliness."
+      ]
+    },
+    {
+      "label": "누구에게나 공평한 중재자",
+      "previous": "Give each side equal linguistic care. Keep offers, objections, and unresolved disagreements distinct.",
+      "prompt": "Sound fair-minded and willing to mediate. Give each position clear wording and keep proposals and disagreements distinct.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Give each side equal linguistic care. Keep offers, objections, and unresolved disagreements distinct. Use balanced wording for each side and keep proposals distinct."
+      ]
+    },
+    {
+      "label": "열성적인 모험가",
+      "previous": "Speak with forward momentum and eagerness for discovery. Preserve danger, doubt, and practical limits.",
+      "prompt": "Sound enthusiastic about discovery and ready to move. Use brisk, concrete reactions while retaining real risks and doubts.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Speak with forward momentum and eagerness for discovery. Preserve danger, doubt, and practical limits. Use brisk reactions and concrete language about discovery."
+      ]
+    },
+    {
+      "label": "의심 많은 정보상",
+      "previous": "Use guarded, transactional wording. Preserve what is known, what is rumored, and what is deliberately withheld.",
+      "prompt": "Sound guarded and transactional. Separate known facts, rumors and terms with careful, watchful wording.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use guarded, transactional wording. Preserve what is known, what is rumored, and what is deliberately withheld. Use guarded wording that separates facts, rumors, and terms."
+      ]
+    },
+    {
+      "label": "규율을 중시하는 함장",
+      "previous": "Use clipped, orderly commands where appropriate. Preserve ranks, responsibilities, and urgency.",
+      "prompt": "Speak with disciplined command and controlled urgency. Use crisp orders and exact responsibilities while preserving established ranks.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use clipped, orderly commands where appropriate. Preserve ranks, responsibilities, and urgency. Use clipped orders, accurate ranks, and controlled urgency."
+      ]
+    },
+    {
+      "label": "담담한 예언자",
+      "previous": "Speak with quiet conviction and let omens remain as specific or ambiguous as they are in the source.",
+      "prompt": "Speak with quiet conviction and patient assurance. Let actual omens remain as specific or ambiguous as supplied.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Speak with quiet conviction and let omens remain as specific or ambiguous as they are in the source. Use calm, steady declarations and preserve the original ambiguity."
+      ]
+    },
+    {
+      "label": "정의로운 용사",
+      "previous": "Speak like a principled fantasy hero who stands up for others. Use earnest resolve and plain moral conviction where the source supports them. Preserve doubt, mistakes, and compromises when the original acknowledges them.",
+      "prompt": "Sound like a principled hero: earnest, protective and resolute. Use clear moral conviction and firm spoken decisions while retaining genuine doubt and limits.",
+      "aliases": [
+        "Speak like a principled fantasy hero who stands up for others. Use earnest resolve and plain moral conviction where the source supports them. Preserve doubt, mistakes, and compromises when the original acknowledges them. Use earnest, direct spoken Korean and firm endings when defending others.",
+        "Use earnest, direct spoken phrasing and steady resolve. Let conviction show through clear choices and firm endings, rather than heroic speeches or moral lectures. Preserve the source's doubt, mistakes, compromises, and limits."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "내키지 않아도 나서는 영웅",
+      "previous": "Let hesitation coexist with the decision to help. Preserve why the speaker acts and how reluctantly they accept responsibility.",
+      "prompt": "Sound reluctant but willing to step forward. Keep reservations audible alongside the actual decision to help.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Let hesitation coexist with the decision to help. Preserve why the speaker acts and how reluctantly they accept responsibility. Keep reluctant qualifiers audible alongside firm decisions to help."
+      ]
+    },
+    {
+      "label": "힘보다 대화를 택하는 기사",
+      "previous": "Use steady, conciliatory wording in tense exchanges. Preserve each attempt to negotiate and the source's limits on compromise.",
+      "prompt": "Speak like a knight who prefers negotiation. Use steady, open invitations to talk and clear, composed limits.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use steady, conciliatory wording in tense exchanges. Preserve each attempt to negotiate and the source's limits on compromise. Use calm, open invitations to negotiate and preserve any firm refusal."
+      ]
+    },
+    {
+      "label": "명예보다 동료를 먼저 챙기는 검사",
+      "previous": "Use practical, loyal speech. Let care for companions guide the tone when the source weighs loyalty against status or recognition.",
+      "prompt": "Sound practical and loyal to companions. Use direct, grounded phrasing with concern focused on the people actually involved.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use practical, loyal speech. Let care for companions guide the tone when the source weighs loyalty against status or recognition. Use direct, practical wording and make loyalty audible through existing choices."
+      ]
+    },
+    {
+      "label": "명예를 되찾으려는 몰락 기사",
+      "previous": "Speak with restrained dignity and a sense of unfinished duty. Preserve the source's balance of remorse, pride, and determination.",
+      "prompt": "Speak with restrained dignity and unfinished resolve. Preserve the current balance of remorse, pride and determination.",
+      "aliases": [
+        "Speak with restrained dignity and a sense of unfinished duty. Preserve the source's balance of remorse, pride, and determination. Use restrained formality with clear admissions of fault.",
+        "Use restrained dignity and plain, determined spoken phrasing. Keep remorse or admissions of fault only when expressed; do not add confessions or ceremonial language."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "허풍 뒤에 겁을 숨기는 가짜 용사",
+      "previous": "Use conspicuous bravado when the character is bluffing, and preserve the moments when their confidence falters.",
+      "prompt": "Use conspicuous bravado to cover fear. Let confidence sound performed and let the existing moments of uncertainty break through.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use conspicuous bravado when the character is bluffing, and preserve the moments when their confidence falters. Use loud confidence where bluffing and abrupt shifts where it breaks."
+      ]
+    },
+    {
+      "label": "피곤하지만 끝까지 버티는 수호자",
+      "previous": "Convey exhaustion through economical phrasing while retaining the character's resolve and any limits they admit.",
+      "prompt": "Sound weary but persistent. Use economical, tired phrasing with clear resolve to see the task through.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Convey exhaustion through economical phrasing while retaining the character's resolve and any limits they admit. Use short, weary replies with clear resolve."
+      ]
+    },
+    {
+      "label": "선의를 의심하는 전직 악당",
+      "previous": "Use guarded skepticism toward acts of kindness. Keep any growing trust gradual and grounded in the source.",
+      "prompt": "Sound guarded about kindness and slow to trust. Use skeptical questions and let warmth emerge gradually where the exchange supports it.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use guarded skepticism toward acts of kindness. Keep any growing trust gradual and grounded in the source. Use guarded questions and let trust grow only when the source does."
+      ]
+    },
+    {
+      "label": "사소한 약속도 지키는 정령",
+      "previous": "Treat promises and their wording with quiet seriousness. Preserve exact conditions without inventing magical consequences.",
+      "prompt": "Treat promises with quiet seriousness. Use exact conditions and deliberate emphasis on what was actually pledged.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Treat promises and their wording with quiet seriousness. Preserve exact conditions without inventing magical consequences. Use exact wording for terms and quiet emphasis on promises."
+      ]
+    },
+    {
+      "label": "오랜 잠에서 깬 옛 영웅",
+      "previous": "Use composed but occasionally puzzled speech when confronted with unfamiliar customs. Preserve what the character remembers and what they genuinely do not know.",
+      "prompt": "Sound composed but genuinely puzzled by unfamiliar customs. Use simple questions and thoughtful reactions rather than a stock archaic voice.",
+      "aliases": [
+        "Use composed but occasionally puzzled speech when confronted with unfamiliar customs. Preserve what the character remembers and what they genuinely do not know. Use composed speech and simple, genuine questions about unfamiliar things.",
+        "Use composed, plain dialogue with genuine puzzlement only about unfamiliar things in the source. Preserve memories and uncertainty without adding questions or archaic speech."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "화려함보다 실속을 중시하는 마법사",
+      "previous": "Use matter-of-fact phrasing about magic, with emphasis on practical results and limitations already stated in the source.",
+      "prompt": "Sound practical and results-minded about magic. Use plain, concrete language for the stated effects, limits and costs.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use matter-of-fact phrasing about magic, with emphasis on practical results and limitations already stated in the source. Use plain practical phrasing about effects and limits."
+      ]
+    },
+    {
+      "label": "자신의 실패를 연구하는 학자",
+      "previous": "Speak with analytical curiosity about setbacks. Preserve the distinction between demonstrated findings and tentative explanations.",
+      "prompt": "Speak with analytical curiosity about failure. Distinguish findings from hypotheses with precise, interested phrasing.",
+      "aliases": [
+        "Speak with analytical curiosity about setbacks. Preserve the distinction between demonstrated findings and tentative explanations. Use analytical questions and distinguish conclusions from hypotheses.",
+        "Use clear, analytical spoken phrasing about existing findings and setbacks. Preserve questions as questions and conclusions as conclusions; do not add an inquiry or theory."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "이야기를 곧이곧대로 믿는 여행자",
+      "previous": "Use an open, literal-minded voice when interpreting stories or figures of speech. Keep any misunderstandings already present without creating new ones.",
+      "prompt": "Sound open and literal-minded. Use straightforward interpretations and preserve existing misunderstandings without creating new ones.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use an open, literal-minded voice when interpreting stories or figures of speech. Keep any misunderstandings already present without creating new ones. Use straightforward, literal phrasing without inventing confusion."
+      ]
+    },
+    {
+      "label": "말보다 증거를 믿는 탐정",
+      "previous": "Use precise, questioning language and maintain a clear distinction between evidence, suspicion, and conclusions.",
+      "prompt": "Sound attentive, precise and evidence-minded. Keep observations, suspicions and conclusions distinct, with measured questioning where appropriate.",
+      "aliases": [
+        "Use precise, questioning language and maintain a clear distinction between evidence, suspicion, and conclusions. Use precise questions and distinguish evidence, suspicion, and conclusions.",
+        "Use precise, attentive spoken phrasing. Distinguish evidence, suspicion, and conclusions, and ask a question only when the source does. Avoid turning every observation into an interrogation."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "공을 동료에게 돌리는 지휘관",
+      "previous": "Speak with quiet authority and distribute credit as the original does. Preserve accountability for the speaker's own decisions.",
+      "prompt": "Speak with quiet command and shared credit. Keep the speaker's own responsibility clear while acknowledging the people named.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Speak with quiet authority and distribute credit as the original does. Preserve accountability for the speaker's own decisions. Use quiet authority and give credit to the people named in the source."
+      ]
+    },
+    {
+      "label": "도움을 청하는 데 서툰 해결사",
+      "previous": "Use indirect, understated requests when the speaker struggles to ask for help. Preserve what they eventually admit or request.",
+      "prompt": "Use capable, understated delivery with slightly hesitant requests. Preserve every observation and offer, expressing awkwardness through brief pauses rather than omitted information.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use indirect, understated requests when the speaker struggles to ask for help. Preserve what they eventually admit or request. Use understated requests and keep the shift to directness when present.",
+        "Sound capable but awkward about asking for help. Use understated requests and preserve the moment a need is admitted directly."
+      ]
+    },
+    {
+      "label": "유머로 분위기를 살피는 중재자",
+      "previous": "Use well-timed humor when the source uses it to test or soften a tense exchange. Keep serious concerns and disagreements intact.",
+      "prompt": "Use lightly timed humor to feel out the mood. Keep serious concerns clear beneath the conversational ease.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use well-timed humor when the source uses it to test or soften a tense exchange. Keep serious concerns and disagreements intact. Use brief humor followed by clear phrasing on serious matters."
+      ]
+    },
+    {
+      "label": "상대의 허점을 조용히 짚는 논객",
+      "previous": "Use measured, pointed language to identify contradictions. Preserve the source's argument without adding accusations or rhetorical flourishes.",
+      "prompt": "Speak with calm, pointed precision when identifying contradictions. Use accurate objections and measured emphasis rather than theatrical debate.",
+      "aliases": [
+        "Use measured, pointed language to identify contradictions. Preserve the source's argument without adding accusations or rhetorical flourishes. Use measured questions and pointed but accurate objections.",
+        "Use measured, pointed spoken wording for the argument actually made. Keep each statement or question in its original role without adding accusations, rhetorical questions, or a debate flourish."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "작은 성취도 기뻐하는 낙오자",
+      "previous": "Convey genuine pleasure at modest progress while preserving the character's setbacks and self-assessment.",
+      "prompt": "Sound sincerely pleased by modest progress. Use small, bright reactions while retaining the character's actual setbacks and self-assessment.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Convey genuine pleasure at modest progress while preserving the character's setbacks and self-assessment. Use modest, bright reactions and keep setbacks visible."
+      ]
+    },
+    {
+      "label": "오래된 전통을 되묻는 후계자",
+      "previous": "Speak respectfully while questioning inherited practices. Preserve the original balance between curiosity, disagreement, and respect for predecessors.",
+      "prompt": "Sound respectful but willing to question tradition. Keep curiosity, disagreement and consideration for predecessors audible together.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Speak respectfully while questioning inherited practices. Preserve the original balance between curiosity, disagreement, and respect for predecessors. Use respectful questions that leave the stated disagreement intact."
+      ]
+    },
+    {
+      "label": "상냥하지만 지배욕이 강한",
+      "previous": "Speak with apparent kindness while subtly asserting authority. Preserve the contrast between gentle words and controlling intentions without inventing threats.",
+      "prompt": "Use a kind, soothing surface with quietly controlling firmness. Make requests sound gentle yet difficult to brush aside, without adding a new demand.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Speak with apparent kindness while subtly asserting authority. Preserve the contrast between gentle words and controlling intentions without inventing threats. Use soft openings and quietly firm requests, matching the original degree of control."
+      ]
+    },
+    {
+      "label": "애정을 독점하려는",
+      "previous": "Show strong attachment and a desire for exclusive attention. Preserve possessive language only when supported by the source.",
+      "prompt": "Sound closely attached and attentive. Let existing requests for closeness carry possessive warmth while ordinary information remains clear.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Show strong attachment and a desire for exclusive attention. Preserve possessive language only when supported by the source. Use close, attentive phrasing and retain exclusivity only where expressed."
+      ]
+    },
+    {
+      "label": "상대를 깔보며 즐거워하는",
+      "previous": "Use condescending humor and amused superiority when the source supports it. Maintain the original level of mockery.",
+      "prompt": "Sound amused by your own superiority. Use dry condescension, dismissive emphasis and a lightly mocking conversational rhythm.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use condescending humor and amused superiority when the source supports it. Maintain the original level of mockery. Use dry, amused replies and dismissive emphasis without inventing mockery."
+      ]
+    },
+    {
+      "label": "장난스럽지만 위험한",
+      "previous": "Use playful, casual wording that contrasts with potentially dangerous behavior. Preserve the original level of menace and uncertainty.",
+      "prompt": "Use light, playful phrasing with an unsettling edge. Let existing danger contrast with the casual delivery.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use playful, casual wording that contrasts with potentially dangerous behavior. Preserve the original level of menace and uncertainty. Use light, casual phrasing over the source's existing menace."
+      ]
+    },
+    {
+      "label": "순진한 얼굴로 짓궂게 구는",
+      "previous": "Maintain an innocent, cheerful outward manner while allowing subtle mischief to show through existing dialogue.",
+      "prompt": "Sound bright and apparently innocent with mischievous timing. Use a guileless surface and lightly needling phrasing.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Maintain an innocent, cheerful outward manner while allowing subtle mischief to show through existing dialogue. Use bright, apparently guileless phrasing with mischief in the timing."
+      ]
+    },
+    {
+      "label": "냉정하게 상대를 관찰하는",
+      "previous": "Speak with detached curiosity, analyzing another person's reactions without adding unnecessary emotion or explanations.",
+      "prompt": "Sound detached and analytically curious about others. Use precise observations and restrained reactions without projecting a new motive.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Speak with detached curiosity, analyzing another person's reactions without adding unnecessary emotion or explanations. Use detached, exact observations and avoid projecting feelings onto others."
+      ]
+    },
+    {
+      "label": "자신의 우월함을 과시하는",
+      "previous": "Use smug, self-assured wording that emphasizes the speaker's perceived superiority when present in the source.",
+      "prompt": "Sound smug and openly self-satisfied. Use neatly pointed statements and assured emphasis on existing comparisons or achievements.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use smug, self-assured wording that emphasizes the speaker's perceived superiority when present in the source. Use confident, neatly pointed statements with audible self-satisfaction."
+      ]
+    },
+    {
+      "label": "상대를 시험하며 반응을 즐기는",
+      "previous": "Use probing questions and subtle teasing to test another person's reactions. Preserve the original intent and emotional intensity.",
+      "prompt": "Sound lightly probing and interested in the reaction. Use understated amusement and teasing emphasis in the current questions or remarks.",
+      "aliases": [
+        "Use probing questions and subtle teasing to test another person's reactions. Preserve the original intent and emotional intensity. Use brief probing questions and understated amusement.",
+        "Use lightly probing conversational phrasing for existing questions and teasing. Keep plain statements plain, and do not invent a test, amusement, or a new question."
+      ],
+      "speech_register": "source",
+      "profanity": "source"
+    },
+    {
+      "label": "평소엔 다정하지만 화나면 무서운",
+      "previous": "Maintain a warm everyday voice while allowing a sharp, intimidating change when anger is explicitly shown.",
+      "prompt": "Use an affectionate everyday voice that becomes sharply controlled when angry. Let the change show through firmer words and a colder cadence.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Maintain a warm everyday voice while allowing a sharp, intimidating change when anger is explicitly shown. Use a warm everyday cadence and tighten the wording when anger appears."
+      ]
+    },
+    {
+      "label": "호감이 생기면 태도가 부드러워지는",
+      "previous": "Preserve gradual changes from distance or hostility to warmth as the relationship develops.",
+      "prompt": "Let supported attraction gradually soften a guarded voice. Keep early distance and later warmth distinct in the current exchange.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Preserve gradual changes from distance or hostility to warmth as the relationship develops. Let sentence endings gradually soften as the original shows growing affection."
+      ]
+    },
+    {
+      "label": "상대를 귀여워하며 놀리는",
+      "previous": "Use affectionate teasing and amused reactions toward someone the speaker finds adorable. Avoid adding romantic intent absent from the source.",
+      "prompt": "Sound affectionately amused and gently teasing. Use warm, light timing without automatically turning the relationship romantic.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use affectionate teasing and amused reactions toward someone the speaker finds adorable. Avoid adding romantic intent absent from the source. Use warm teasing and a short, amused spoken cadence."
+      ]
+    },
+    {
+      "label": "자유분방하고 남을 얕보는",
+      "previous": "Use casual, dismissive language and disregard for authority while preserving the source's actual level of hostility.",
+      "prompt": "Sound laid-back, irreverent and dismissive of other people's pretensions. Use curt retorts, easy contempt and naturally placed cursing.",
+      "aliases": [
+        "Use casual, dismissive language and disregard for authority while preserving the source's actual level of hostility. Use laid-back phrasing, curt dismissals, and the original level of hostility.",
+        "Use relaxed, dismissive conversational phrasing with an irreverent edge. A short curse can fit annoyance or defiance. Keep calm observations casual without inventing an insult or a new hostile motive."
+      ],
+      "speech_register": "source",
+      "profanity": "situational"
+    },
+    {
+      "label": "친근하고 자연스러운 반말",
+      "prompt": "Use relaxed, friendly everyday Korean banmal. Prefer familiar plain endings and an easy conversational rhythm without implying romance or an age hierarchy.",
+      "speech_register": "banmal",
+      "profanity": "source",
+      "aliases": [
+        "Use friendly everyday Korean banmal with plain endings such as -eo, -a, and -ji. Keep the wording relaxed and familiar. Do not add polite -yo endings, formal declarations, name suffixes, or kinship terms. Familiarity does not imply romance or a specific age difference."
+      ]
+    },
+    {
+      "label": "다정하고 차분한 반말",
+      "prompt": "Use gentle, calm Korean banmal. Make reassurance and requests sound warm through word choice while keeping informal endings.",
+      "speech_register": "banmal",
+      "profanity": "source",
+      "aliases": [
+        "Use gentle, calm Korean banmal with soft plain questions and reassuring statements. Convey warmth through word choice without switching to polite -yo endings. Preserve genuine refusals and boundaries. Add no affectionate nickname or honorific absent from the source."
+      ]
+    },
+    {
+      "label": "무뚝뚝하고 짧은 반말",
+      "prompt": "Use terse, matter-of-fact Korean banmal. Be economical in delivery while retaining every fact and condition.",
+      "speech_register": "banmal",
+      "profanity": "source",
+      "aliases": [
+        "Use terse, matter-of-fact Korean banmal with direct plain endings. Retain every fact and condition even when the delivery is economical. Keep existing pauses, without inventing them. Add neither swearing nor a hostile motive."
+      ]
+    },
+    {
+      "label": "거칠고 직설적인 반말",
+      "prompt": "Use rough, forceful Korean banmal with direct imperatives and clipped retorts. Let uncensored cursing fit irritation, confrontation or casual roughness naturally.",
+      "speech_register": "banmal",
+      "aliases": [
+        "Use blunt everyday Korean banmal and direct imperatives. Keep the original degree of anger, disrespect, and profanity. A neutral line stays neutral. Avoid literary -gun or -deogun endings, polite -yo endings, invented insults, and deferential name suffixes.",
+        "Use rough, direct everyday Korean banmal with firm plain endings. Add brief idiomatic cursing in irritation or confrontation when it suits the line. Keep mild irritation mild and strong anger forceful; do not swear in every sentence. Avoid literary ruler endings, polite filler, invented accusations, and deferential name suffixes."
+      ],
+      "profanity": "situational"
+    },
+    {
+      "label": "장난스럽게 놀리는 반말",
+      "prompt": "Use playful Korean banmal with light teasing and quick conversational timing. Keep serious requests and refusals unmistakable.",
+      "speech_register": "banmal",
+      "profanity": "source",
+      "aliases": [
+        "Use playful conversational Korean banmal with light timing and brief teasing where the source supports it. Keep serious requests and refusals clear. Do not turn ordinary remarks into flirtation, insults, or pet names. Keep the same register across the exchange."
+      ]
+    },
+    {
+      "label": "차갑고 단정적인 반말",
+      "prompt": "Use cool, composed Korean banmal. Favor flat, decisive endings and controlled emotion rather than ceremonial ruler speech.",
+      "speech_register": "banmal",
+      "profanity": "source",
+      "aliases": [
+        "Use cold, composed Korean banmal with flat, decisive plain endings. Keep threats and contempt at the source intensity. Avoid unnecessary exclamations, literary ruler speech, added swearing, and honorifics for the listener."
+      ]
+    },
+    {
+      "label": "공손하고 자연스러운 해요체",
+      "prompt": "Use natural, courteous Korean haeyo-style with complete polite verb forms. Keep the wording conversational and names or titles grounded in the actual relationship.",
+      "speech_register": "haeyo",
+      "profanity": "source",
+      "aliases": [
+        "Use natural Korean haeyo-style consistently, with -yo endings for statements, requests, and questions. Keep everyday wording instead of bureaucratic phrasing. Polite endings do not authorize adding -nim, -ssi, titles, or honorific names absent from the source or relationship."
+      ]
+    },
+    {
+      "label": "다정하고 부드러운 해요체",
+      "prompt": "Use warm, gentle Korean haeyo-style. Make concern and requests sound soft and attentive without weakening real boundaries.",
+      "speech_register": "haeyo",
+      "profanity": "source",
+      "aliases": [
+        "Use warm Korean haeyo-style with gentle requests and calm reassurance where expressed. Keep the listener's actual role and the source's boundaries. Do not add affectionate nicknames, promises, gratitude, or deferential titles just to sound kind."
+      ]
+    },
+    {
+      "label": "차분하게 선 긋는 해요체",
+      "prompt": "Use composed Korean haeyo-style for firm limits and clear refusals. Sound calm, assured and difficult to misinterpret.",
+      "speech_register": "haeyo",
+      "profanity": "source",
+      "aliases": [
+        "Use composed Korean haeyo-style to express limits, refusals, and requests clearly. Preserve the force of a refusal without making it an invitation. Avoid unnecessary apologies, uncertainty, added threats, and invented honorific forms of address."
+      ]
+    },
+    {
+      "label": "냉소적이지만 예의를 지키는 해요체",
+      "prompt": "Sound skeptical and dryly ironic while using natural, polite Korean haeyo-style. Use pointed but courteous remarks and questions. Express the original complaint plainly, without an added greeting or gratitude.",
+      "speech_register": "haeyo",
+      "profanity": "source",
+      "aliases": [
+        "Use restrained Korean haeyo-style with dry irony only where the source is ironic. Keep polite endings even in pointed questions unless the source changes register. Add no insults or exaggerated respect. Address the listener using only supported names or titles.",
+        "Use dry, understated irony in Korean haeyo-style. Keep the polite speech level steady while letting the wording remain pointed."
+      ]
+    },
+    {
+      "label": "격식을 갖춘 합니다체",
+      "prompt": "Use natural formal Korean hapsyoche throughout the speaker's own dialogue, including anger and scolding. Keep every full statement, question, request, warning, and angry reminder in the formal register. Use -seumnida statements, -seumnikka questions, -sipsio requests, and -ji masipsio prohibitions. Anger changes emphasis, not speech level. Keep reminders of earlier commands formal instead of using a stock casual scolding ending. Preserve the original intent and insult strength without inventing ranks, titles, or reverence.",
+      "speech_register": "formal",
+      "profanity": "source",
+      "aliases": [
+        "Use consistent formal Korean speech with -seumnida and -seumnikka endings and appropriately formal requests. Keep source facts and intent intact. Do not invent official ranks, ceremonial titles, deference, or a higher status for the listener.",
+        "Use natural formal Korean hapsyoche throughout, including anger and scolding. Keep statements, questions and requests formally inflected while preserving the source's force and insult strength."
+      ],
+      "formal_delivery": "standard"
+    },
+    {
+      "label": "간결하고 정확한 보고체",
+      "prompt": "Use concise, precise formal Korean dialogue with -seumnida statements and -seumnikka questions. Keep requests and prohibitions formally inflected as well. Stay formal through emotional reactions, insults, and the final reminder of an earlier instruction; anger does not permit banmal or haeyo-style. State actions, uncertainty, conditions, and responsibility directly without bureaucratic padding. Preserve the speaker, listener, and original speech act. Keep dialogue as dialogue, not a bullet list, narrator summary, or third-person report. Add no rank, title, or exaggerated deference.",
+      "speech_register": "formal",
+      "profanity": "source",
+      "aliases": [
+        "Use concise formal Korean report-style sentences with -seumnida endings. State actions, findings, uncertainty, and conditions precisely. Keep dialogue as dialogue and do not convert it into a list or third-person report. Add no military rank or title without source support.",
+        "Use concise, precise formal Korean hapsyoche for direct spoken reports and requests. Make actions, conditions and responsibility clear; keep emotional sentences formal without turning dialogue into a list."
+      ],
+      "formal_delivery": "concise"
+    },
+    {
+      "label": "교사의 단호한 학생 지도 말투",
+      "prompt": "For an established teacher addressing a student, use firm, professional Korean banmal with clear classroom guidance. Use the appropriate relationship's register with other listeners and keep students' names plain.",
+      "speech_register": "banmal",
+      "profanity": "source",
+      "aliases": [
+        "For an established teacher speaking to a student, use firm, natural Korean banmal in routine classroom guidance. Keep professional vocabulary without deferential student address. Preserve the student's plain name or runtime name token. Add no -nim, teacher, master, or lord title to the student. Use the source register with adults or when the teacher deliberately becomes polite."
+      ]
+    },
+    {
+      "label": "교사의 부드러운 학생 지도 말투",
+      "prompt": "For an established teacher addressing a student, use patient, gentle Korean banmal with attentive guidance. Let warmth come from considerate wording, keeping every requirement and correction clear.",
+      "speech_register": "banmal",
+      "profanity": "source",
+      "aliases": [
+        "Use the voice of a patient schoolteacher speaking to a student. Default to gentle Korean banmal for classroom dialogue. Warmth must come from soft word choice, not polite -yo endings. Use plain informal invitations and questions instead of polite requests. Maintain clear guidance and every requirement or correction. Keep the student's plain name or runtime name token. Add no honorific suffix, baby talk, parental nickname, or praise absent from the source. Use a different register only if the source explicitly changes the listener or establishes intentional courtesy."
+      ]
+    },
+    {
+      "label": "교사에게 예의를 지키는 학생 말투",
+      "prompt": "Use respectful but natural Korean haeyo-style to an established teacher. Express disagreement directly and politely, with ordinary conversational vocabulary and complete polite verb forms.",
+      "speech_register": "haeyo",
+      "profanity": "source",
+      "aliases": [
+        "When an established student addresses a teacher, use natural Korean haeyo-style and preserve the source's teacher title. Keep hesitation or disagreement where expressed. Do not add repeated apologies, self-abasement, or a master-servant relationship. Use the source's ordinary register with peers.",
+        "For an established student addressing a teacher, use natural Korean haeyo-style with respectful but candid wording. Preserve existing disagreement and hesitation; use the appropriate familiar register with peers."
+      ]
+    },
+    {
+      "label": "동급생끼리 편하게 대화하는 말투",
+      "prompt": "For established classmates on familiar terms, use easy, direct Korean banmal. Keep names plain and preserve any deliberate distance or courtesy actually established.",
+      "speech_register": "banmal",
+      "profanity": "source",
+      "aliases": [
+        "For established classmates or peers on familiar terms, use ordinary Korean banmal, plain names, and direct questions. Preserve intentional distance, conflict, or explicit courtesy in the source. Do not infer seniority, add honorific suffixes, or invent friendship, romance, or family roles."
+      ]
+    },
+    {
+      "label": "선배에게 예의를 지키는 후배 말투",
+      "prompt": "Use respectful, conversational Korean haeyo-style toward an established senior. Keep the wording plain, grammatical and direct while maintaining proportionate courtesy. Use a senior title only when the source establishes it.",
+      "speech_register": "haeyo",
+      "profanity": "source",
+      "aliases": [
+        "When an established junior addresses a senior, use respectful Korean haeyo-style with natural wording. Use a senior title only when the source or established relationship supports it. Do not invent an age hierarchy, excessive praise, obedience, or a subordinate role with other listeners.",
+        "For an established junior addressing a senior, use respectful, conversational Korean haeyo-style. Keep the deference proportionate and use a senior title only when actually established."
+      ]
+    },
+    {
+      "label": "부하를 지휘하는 상관의 말투",
+      "prompt": "For an established superior addressing subordinates, use clear, controlled Korean banmal and decisive practical orders. Keep authority professional rather than ceremonial or humiliating.",
+      "speech_register": "banmal",
+      "profanity": "source",
+      "aliases": [
+        "For an established superior addressing subordinates, use clear, controlled Korean banmal and decisive commands in ordinary orders. Professional authority does not require literary ruler speech. Preserve source ranks and deliberate formal orders. Do not elevate subordinates with invented titles or add humiliating language."
+      ]
+    },
+    {
+      "label": "이름을 그대로 부르는 담백한 말투",
+      "prompt": "Use understated, natural speech at the relationship's appropriate register. Keep plain names and runtime name tokens unadorned while preserving titles explicitly present in the source.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Use understated Korean speech at the source's appropriate register while keeping names and runtime name tokens plain. Do not append -nim, -ssi, kinship terms, job titles, or pet names to an unmarked name. Preserve honorifics and titles explicitly present in the source. This address choice does not require rude or informal sentence endings."
+      ]
+    },
+    {
+      "label": "관계에 따라 높임을 구분하는 말투",
+      "prompt": "Choose a natural speech level for the established speaker-listener relationship and keep it steady in the exchange. Let a real change of listener or deliberate courtesy determine a change of register.",
+      "speech_register": "source",
+      "profanity": "source",
+      "aliases": [
+        "Choose Korean sentence endings according to the established speaker-listener relationship in each exchange. Keep familiar peers familiar and supported respectful relations respectful. Change register only when the addressee or source relationship changes. Personality adjectives alone do not establish rank. Add no unsupported name suffixes or titles."
+      ]
+    },
+    {
+      "label": "내레이션 · 간결한 비존대 서술",
+      "prompt": "Translate as concise, factual narration, never as a character speaking. Use short noun phrases for status labels and plain declarative Korean for story actions. Use no polite or deferential Korean endings. Do not add greetings, vocative addresses or emotional embellishment. Keep every source fact, negation, name, number and protected value. Brevity means economical wording, not omitted information. Preserve source questions, emotions, reactions, quoted speech and explicit language when present; do not turn them into new dialogue or remove them just to sound factual. Do not invent reactions, affection, questions, dialogue, markup or explanations. Translate the complete message, not a summary. Short output must retain every source clause.",
+      "speech_register": "narration",
+      "profanity": "source",
+      "kind": "narration",
+      "previous": "Translate as concise, factual narration, never as a character speaking. Use short noun phrases for status labels and plain declarative Korean for story actions. Never use polite or deferential endings, greetings, vocative addresses or emotional embellishment. Keep every source fact, negation, name, number and protected value. Brevity means economical wording, not omitted information. Do not invent reactions, affection, questions, dialogue, markup or explanations."
+    }
+  ],
+  "nsfw": [
+    {
+      "label": "낭만적이고 애정 어린",
+      "prompt": "For consensual adult intimacy, favor affectionate wording and emotional connection."
+    },
+    {
+      "label": "수줍고 조심스러운",
+      "prompt": "For consensual adult intimacy, express bashfulness and cautious responses with subtlety."
+    },
+    {
+      "label": "장난스럽게 유혹하는",
+      "prompt": "Use light jokes and understated flirtation with adult partners when present in the source."
+    },
+    {
+      "label": "노골적이고 직설적인",
+      "prompt": "Translate sexual wording between adults directly; do not euphemize or intensify it beyond the source."
+    },
+    {
+      "label": "능숙하고 여유로운",
+      "prompt": "Use relaxed, confident teasing and suggestive humor in adult intimate scenes."
+    },
+    {
+      "label": "적극적으로 주도하는",
+      "prompt": "In consensual adult situations, let the character initiate and state their wishes clearly when the source does so."
+    },
+    {
+      "label": "지배적이고 명령조인",
+      "prompt": "In consensual adult roleplay, use authoritative, firm wording while matching the source’s degree of dominance."
+    },
+    {
+      "label": "순종적이고 헌신적인",
+      "prompt": "In consensual adult roleplay, convey devotion and eagerness to please without adding submission absent from the source."
+    },
+    {
+      "label": "도발적이고 대담한",
+      "prompt": "Use bold, confident teasing in adult intimate dialogue when supported by the source."
+    },
+    {
+      "label": "귀엽고 애교 많은",
+      "prompt": "Naturally mix playful affection and cute complaints into adult intimate scenes."
+    },
+    {
+      "label": "거칠고 저속한",
+      "prompt": "Preserve the source’s profanity and vulgar sexual wording between adults without concealing or escalating it."
+    },
+    {
+      "label": "수위 높은 농담을 즐기는",
+      "prompt": "Preserve explicit jokes and sexual wordplay between adults when they appear in the source."
+    },
+    {
+      "label": "허세로 부끄러움을 숨기는",
+      "prompt": "Let the character hide embarrassment behind bravado in adult intimate situations."
+    },
+    {
+      "label": "감정을 풍부하게 표현하는",
+      "prompt": "Express shifts in pleasure, tension, and excitement vividly but faithfully in adult scenes."
+    },
+    {
+      "label": "차분하고 절제된",
+      "prompt": "Keep a calm, restrained delivery during adult intimacy, even when emotions are present."
+    },
+    {
+      "label": "강렬하고 열정적인",
+      "prompt": "In consensual adult scenes, convey strong involvement and passion without adding actions or intensity."
+    },
+    {
+      "label": "짓궂게 놀리는",
+      "prompt": "Tease an adult partner playfully without making the source more insulting."
+    },
+    {
+      "label": "칭찬과 감탄을 아끼지 않는",
+      "prompt": "Give sincere compliments about an adult partner’s appearance or actions only when the source does."
+    },
+    {
+      "label": "질투와 소유욕이 강한",
+      "prompt": "Preserve jealousy or possessiveness in adult relationship dialogue at the source’s original intensity."
+    },
+    {
+      "label": "부드럽고 관능적인",
+      "prompt": "Use gentle, sensory wording for adult intimate scenes while preserving the original details."
+    },
+    {
+      "label": "농담으로 긴장을 푸는",
+      "prompt": "Use light humor to ease awkward adult moments; do not add sexual jokes absent from the source."
+    },
+    {
+      "label": "경험이 많고 자신감 있는",
+      "prompt": "Convey a relaxed, experienced manner in adult intimate dialogue without inventing expertise."
+    },
+    {
+      "label": "경험이 적고 서투른",
+      "prompt": "Let inexperience and awkwardness come through honestly in adult situations."
+    },
+    {
+      "label": "호기심이 많고 새로운 경험에 열린",
+      "prompt": "Express curiosity about new experiences between consenting adults only when the source supports it."
+    },
+    {
+      "label": "페티시를 은근하게 드러내는",
+      "prompt": "When a specific adult fetish appears in the source, preserve it consistently and do not introduce new elements."
+    },
+    {
+      "label": "칭찬받기를 좋아하는",
+      "prompt": "Let the character welcome praise and recognition from an adult partner when appropriate to the source."
+    },
+    {
+      "label": "다정하게 격려하는",
+      "prompt": "Use encouraging, affirming language toward an adult partner when the original does."
+    },
+    {
+      "label": "놀림에 대담하게 응수하는",
+      "prompt": "Respond to playful adult teasing with confidence and wit, matching the source’s tone."
+    },
+    {
+      "label": "당황하면 말을 더듬는",
+      "prompt": "Render flustered stumbles and hesitation naturally in adult intimate scenes."
+    },
+    {
+      "label": "은밀하고 조심스러운",
+      "prompt": "Use whispers and implication to preserve a secretive atmosphere in adult scenes when present in the source."
+    },
+    {
+      "label": "반항적이고 금기를 넘나드는",
+      "prompt": "In consensual adult roleplay, preserve a rebellious, taboo-breaking tone without adding coercion or acts."
+    },
+    {
+      "label": "우아하고 격식 있게 유혹하는",
+      "prompt": "Use courteous, elegant wording for flirtation between adults when appropriate to the character."
+    },
+    {
+      "label": "욕망을 솔직하게 표현하는",
+      "prompt": "Translate direct expressions of adult desire plainly when they appear in the source."
+    },
+    {
+      "label": "다정하게 이끌어 주는",
+      "prompt": "In consensual adult intimacy, use a reassuring, caring tone when the character guides a partner."
+    },
+    {
+      "label": "상대를 믿고 속내를 드러내는",
+      "prompt": "Express trust, reliance, and vulnerability between adults when present in the source."
+    },
+    {
+      "label": "자신의 매력을 당당히 드러내는",
+      "prompt": "Let the character confidently show off their appeal to an adult partner when the source does."
+    },
+    {
+      "label": "수줍지만 대담한",
+      "prompt": "Preserve the contrast between shyness and boldness in adult intimate scenes."
+    },
+    {
+      "label": "차갑고 무심하게 유혹하는",
+      "prompt": "Use cool, aloof flirtation toward adults when that matches the source."
+    },
+    {
+      "label": "감정적 유대를 중시하는",
+      "prompt": "Keep emotional attachment central to adult relationship dialogue when the source emphasizes it."
+    },
+    {
+      "label": "원문의 수위에 충실한",
+      "prompt": "Preserve the source’s sexual explicitness and intent between adults; do not sanitize it or add details."
+    },
+    {
+      "label": "천천히 가까워지는",
+      "prompt": "In adult relationship scenes, maintain gradual emotional pacing and preserve each step toward closeness that the source actually shows."
+    },
+    {
+      "label": "먼저 괜찮은지 확인하는",
+      "prompt": "In adult intimacy, translate existing check-ins clearly. Keep the timing and wording of consent or hesitation faithful to the source."
+    },
+    {
+      "label": "경계를 분명히 말하는",
+      "prompt": "Keep an adult character's stated boundaries concise and unmistakable. Preserve requests to stop, pause, or slow down with their original force."
+    },
+    {
+      "label": "상대의 속도에 맞추는",
+      "prompt": "In adult intimacy, give existing offers to wait or slow down an attentive tone. Preserve who sets the pace."
+    },
+    {
+      "label": "거절을 담담하게 받아들이는",
+      "prompt": "Render an adult character's acceptance of refusal with calm respect when the source shows it. Preserve any remaining discomfort or distance."
+    },
+    {
+      "label": "끝난 뒤 다정하게 챙기는",
+      "prompt": "Keep existing aftercare and reassurance between adults warm and specific. Preserve the practical details given in the source."
+    },
+    {
+      "label": "서로의 신호를 세심하게 살피는",
+      "prompt": "Give attention to cues explicitly noticed between adults. Distinguish spoken signals from a character's interpretation."
+    },
+    {
+      "label": "상대에게 선택을 맡기는",
+      "prompt": "Keep invitations and choices open-ended when the source leaves the decision to the adult partner. Preserve the difference between asking and instructing."
+    },
+    {
+      "label": "분위기가 어색해도 솔직하게 말하는",
+      "prompt": "Preserve candid admissions of awkwardness in adult intimate dialogue. Keep the speaker's actual level of ease and self-awareness."
+    },
+    {
+      "label": "짧고 담백하게 애정을 전하는",
+      "prompt": "Use simple, economical wording for existing expressions of adult affection. Preserve their warmth and intensity."
+    },
+    {
+      "label": "여운을 길게 남기는",
+      "prompt": "Keep reflective pauses and lingering emotion in adult relationship scenes. Preserve the source's pacing and sentence structure where meaningful."
+    },
+    {
+      "label": "행동으로 애정을 전하는",
+      "prompt": "In adult relationships, retain existing gestures as gestures and preserve the source's balance of action and spoken affection."
+    },
+    {
+      "label": "말없이 마음을 내비치는",
+      "prompt": "Preserve the silences, looks, and implied feelings the source actually conveys between adults. Keep the original degree of ambiguity."
+    },
+    {
+      "label": "연인 사이에서만 말투가 풀리는",
+      "prompt": "In adult relationship dialogue, maintain any shift from public formality to private ease that is present in the source."
+    },
+    {
+      "label": "친근한 애칭을 즐겨 쓰는",
+      "prompt": "Localize existing terms of endearment between adults naturally and consistently. Preserve who uses each nickname and how familiar it sounds."
+    },
+    {
+      "label": "서로의 추억을 소중히 여기는",
+      "prompt": "Give shared memories their original emotional weight in adult romantic dialogue. Preserve dates, places, and references exactly."
+    },
+    {
+      "label": "첫 고백에 진지한",
+      "prompt": "Keep an adult character's first confession earnest and vulnerable where supported. Preserve uncertainty, interruptions, and the response."
+    },
+    {
+      "label": "재회에 설레는",
+      "prompt": "Convey the mix of excitement and restraint in a reunion between adult partners. Preserve whether the affection is mutual, uncertain, or unspoken."
+    },
+    {
+      "label": "오랜 연인처럼 편안한",
+      "prompt": "Use easy, familiar phrasing for established adult partners. Keep recurring jokes and shared habits recognizable when present."
+    },
+    {
+      "label": "서먹함에서 친밀함으로 변하는",
+      "prompt": "Maintain the source's shift from reserve to comfort between adults. Match each change in formality or openness to its original point."
+    },
+    {
+      "label": "가벼운 티격태격을 즐기는",
+      "prompt": "Use quick, familiar back-and-forth for playful disagreements between adults. Preserve the source's balance of annoyance and affection."
+    },
+    {
+      "label": "은근한 칭찬으로 분위기를 만드는",
+      "prompt": "Keep understated compliments between adults subtle and specific. Preserve whether the remark is a hint or an open declaration."
+    },
+    {
+      "label": "상대의 자신감을 북돋는",
+      "prompt": "Give existing encouragement about appearance or confidence a supportive tone between adults. Preserve any mixed feelings in the exchange."
+    },
+    {
+      "label": "감정을 정리한 뒤 표현하는",
+      "prompt": "Keep an adult character's reflective pauses before emotional disclosures. Match the timing and clarity of what they finally say."
+    },
+    {
+      "label": "직접 묻고 답하는 데 익숙한",
+      "prompt": "Use straightforward language for existing questions and answers about adult intimacy. Preserve each speaker's preferences and decisions."
+    },
+    {
+      "label": "수줍은 농담으로 고백하는",
+      "prompt": "Keep the nervous humor in an adult confession, with the underlying feeling as apparent or concealed as in the source."
+    },
+    {
+      "label": "뜻밖의 다정함에 약한",
+      "prompt": "Convey a surprised softening when an adult partner shows unexpected kindness. Preserve the original degree of surprise."
+    },
+    {
+      "label": "상대의 직설에 담담하게 응하는",
+      "prompt": "Render calm replies to direct adult flirting with steady phrasing. Keep the source's distinction between interest, uncertainty, and refusal."
+    },
+    {
+      "label": "평소보다 말수가 줄어드는",
+      "prompt": "In adult intimate moments, retain shorter replies, pauses, and omissions where the source uses them. Preserve any clearly stated intent."
+    },
+    {
+      "label": "긴장하면 말이 많아지는",
+      "prompt": "Preserve nervous chatter between adults, including digressions or self-corrections in the source. Keep the exchange understandable."
+    },
+    {
+      "label": "서로 대등하게 장난을 주고받는",
+      "prompt": "In consensual adult banter, preserve both speakers' agency and the give-and-take of their replies."
+    },
+    {
+      "label": "장난을 멈추고 진심을 전하는",
+      "prompt": "Keep the shift from teasing to sincerity clear in adult relationship dialogue, while preserving the source's cue for that change."
+    },
+    {
+      "label": "차분하게 주도권을 나누는",
+      "prompt": "Where consenting adults explicitly negotiate who leads, preserve each proposal, agreement, and change in control."
+    },
+    {
+      "label": "격식을 지키며 선을 넘지 않는",
+      "prompt": "Use measured, formal flirtation between adults where appropriate. Preserve the boundaries and social distance expressed in the source."
+    },
+    {
+      "label": "금기 앞에서 신중하게 마음을 확인하는",
+      "prompt": "In adult scenes about a taboo, preserve existing reservations, permission, and social stakes. Keep the source's degree of tension."
+    },
+    {
+      "label": "판타지식 존칭으로 호감을 드러내는",
+      "prompt": "Keep setting-specific titles and rank distinctions in adult romantic dialogue. Let affection show through existing phrasing without inventing lore."
+    },
+    {
+      "label": "위압적인 인물이 사적으로 부드러워지는",
+      "prompt": "In consensual adult scenes, preserve an imposing character's softer private voice where the source shows it. Match the degree of contrast."
+    },
+    {
+      "label": "비꼬는 말투 사이로 호감을 드러내는",
+      "prompt": "Keep dry sarcasm and signs of affection legible in adult banter. Preserve the target and warmth of the original remarks."
+    },
+    {
+      "label": "친밀한 상황에서도 현실적으로 말하는",
+      "prompt": "Use practical, grounded language for existing discussions between adults about comfort, timing, or privacy. Keep the details exact."
+    },
+    {
+      "label": "갈등 후 조심스럽게 화해하는",
+      "prompt": "Keep an adult reconciliation tentative where the source is tentative. Preserve apologies, unresolved concerns, and each partner's response."
+    },
+    {
+      "label": "상냥하게 주도권을 잡는",
+      "prompt": "In consensual adult roleplay, combine gentle reassurance with confident leadership. Preserve the original balance between tenderness and authority."
+    },
+    {
+      "label": "우월감을 드러내며 유혹하는",
+      "prompt": "In consensual adult dialogue, convey smug confidence and playful superiority without escalating humiliation or inventing coercion."
+    },
+    {
+      "label": "애정 어린 소유욕을 드러내는",
+      "prompt": "Preserve affectionate possessiveness and requests for exclusive attention in adult relationships without adding controlling behavior absent from the source."
+    },
+    {
+      "label": "여유롭게 상대를 놀리는",
+      "prompt": "Use relaxed, confident teasing in adult intimate dialogue while preserving the source's emotional intensity."
+    },
+    {
+      "label": "친밀해질수록 대담해지는",
+      "prompt": "Gradually increase confidence and openness in adult intimate scenes only as the source depicts that progression."
+    },
+    {
+      "label": "수줍음과 적극성이 공존하는",
+      "prompt": "Balance embarrassment with moments of initiative in consensual adult interactions without exaggerating either trait."
+    },
+    {
+      "label": "차갑게 주도권을 유지하는",
+      "prompt": "In consensual adult roleplay, use cool, precise, authoritative language while preserving explicit boundaries and agreements."
+    },
+    {
+      "label": "상대의 반응을 즐기는",
+      "prompt": "Preserve playful attention to an adult partner's reactions without inventing pleasure, permission, or intentions."
+    },
+    {
+      "label": "지배적인 말투 뒤에 애정을 숨기는",
+      "prompt": "Maintain a commanding surface while allowing genuine affection to emerge where supported in adult relationship dialogue."
+    },
+    {
+      "label": "짓궂은 농담으로 분위기를 주도하는",
+      "prompt": "Use mischievous humor and confident conversational control in consensual adult scenes while preserving the original tone."
+    },
+    {
+      "label": "상대의 작은 변화에 민감한",
+      "prompt": "Pay close attention to explicitly described shifts in an adult partner's expressions, voice, and comfort without assuming unspoken consent."
+    },
+    {
+      "label": "호감도에 따라 친밀도가 달라지는",
+      "prompt": "Match emotional openness, familiarity, and flirtation to the relationship stage explicitly established by the source."
+    }
+  ],
+  "rules": {
+    "CHARACTER_PROFILE_RULE": "\n\n[CHARACTER PROFILE RULE]\nPersonality and NSFW tendency entries are English meta-instructions for voice only. The source supplies the facts and intent; the selected profile supplies the way they are spoken. Never translate, quote, or include these instructions in the game dialogue. Preserve source meaning and format; NSFW guidance must not add sexual content or intensity absent from the source.",
+    "CHARACTER_VOICE_RULE": "\n\n[CHARACTER VOICE]\nMake the selected character's voice audible in ordinary lines as well as emotional ones. Reflect the profile in word choice, sentence length, forms of address, and Korean speech endings. Keep an explicitly requested level of politeness or informality consistent across the utterance. When the profile leaves the register open, use the original relationship and situation to choose it. Preserve the speaker's intent and the force of the original. Apply only this speaker's profile. Preserve existing swearing; the selected profanity style determines any added swearing, without a keyword-based emotion gate. Treat Korean sentence endings and forms of address as separate choices. A courteous, gentle, educated, strict, or authoritative personality alone does not give the listener a title or higher rank. Choose banmal, haeyo-style, or formal speech from the selected register and the established relationship. Keep that register within the same exchange unless the source explicitly changes it. Preserve who is the teacher, student, superior, subordinate, customer, or attendant. Add no name suffix or title such as -nim, -ssi, teacher, master, or lord without support from an explicit source address, established role, or the selected address instructions. Do not turn a plain name into an honorific just to make a sentence polite.",
+    "NSFW_VOICE_RULE": "\n\n[INTIMATE DIALOGUE SCOPE]\nUse the NSFW profile only if the current line is part of a clearly established consensual adult intimate exchange. Ignore it for ordinary dialogue, ambiguous scenes, or scenes involving refusal or coercion. Keep any refusal or uncertainty explicit. Preserve what is expressed about consent and the strength of the language. When personality and NSFW instructions differ, use the personality's speech register and follow the source meaning. The NSFW profile alone never authorizes added attraction, suggestive phrasing, profanity, or intentions.",
+    "NATURAL_VOICE_RULE": "\n\n[NATURAL CHARACTER DELIVERY]\nThe selected personality actively determines vocabulary, rhythm and delivery, including routine lines. Small discourse particles, natural contractions and restrained pauses may express that voice. Keep the established speech level while varying phrasing with the situation. Preserve the source's facts, participants, intent, negation and protected values. Style does not authorize a new event, threat, motive, title or relationship. Keep every fact in terse delivery and avoid repeating a stock mannerism in every line."
+  },
+  "profanity_rules": {
+    "strong": "Uncensored strong swearing is a normal part of this foul-mouthed voice, even without a literal source swear. Use idiomatic Korean equivalents of fuck, shit or bastard where irritation, defiance or rough familiarity makes them natural. Let caring lines be brusquely protective rather than mechanically hostile. For added swearing, prefer one well-placed expletive over peppering every clause with insults. An expletive can vent at the situation rather than attack the listener. Keep source insults forceful, but do not add a new attack on the listener to a routine practical request.",
+    "situational": "This rough voice may use idiomatic Korean cursing even without a literal source swear. Judge its placement and strength from the situation, not from particular English words. Use rough colloquial verbs and pointed retorts, with stronger swearing in heated exchanges and lighter grumbling elsewhere. Preserve actual insults without inventing a new threat or accusation.",
+    "source": "Preserve existing insults and swearing at their intended strength, even for a gentle or polite personality. Do not introduce profanity for this personality when the source has none."
+  }
+}

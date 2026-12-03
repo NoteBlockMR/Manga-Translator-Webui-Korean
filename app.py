@@ -23,8 +23,9 @@ from manga_translator import config, models, storage, translation, library, pipe
 from manga_translator.geometry import reading_order, refine_bubble, safe_mask
 from manga_translator.cancellation import CancelToken, JobCancelled
 from manga_translator.effects import is_excluded
+from manga_translator import voice_prompts
 
-app = FastAPI(title='말풍선 공방', version='0.2.3')
+app = FastAPI(title='말풍선 공방', version='0.3.0')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -65,6 +66,11 @@ def status():
     gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'
     return {'gpu': gpu, 'torch': torch.__version__, 'hip': torch.version.hip,
             'ollama': translation.available_models()}
+
+
+@app.get('/api/voice-presets')
+def voice_presets():
+    return voice_prompts.catalog()
 
 
 @app.get('/api/sessions')
@@ -227,6 +233,12 @@ class RegionEdit(BaseModel):
     max_font: int | None = Field(default=None, ge=10, le=80)
     font_id: str | None = Field(default=None, max_length=64)
     text_kind: Literal['auto', 'dialogue', 'effect'] | None = None
+    personality_id: str | None = Field(default=None, max_length=64)
+    nsfw_id: str | None = Field(default=None, max_length=64)
+    text_fill: Literal['auto', 'solid', 'gradient'] | None = None
+    color_start: str | None = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
+    color_end: str | None = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
+    gradient_direction: Literal['down', 'up', 'right', 'left', 'down_right', 'up_left', 'down_left', 'up_right'] | None = None
 
 
 @app.patch('/api/sessions/{session_id}/regions/{region_id}')
@@ -236,6 +248,12 @@ def edit_region(session_id: str, region_id: str, edit: RegionEdit, render: bool 
         state = storage.load(session_id)
         region = region_by_id(state, region_id)
         changes = edit.model_dump(exclude_none=True)
+        for kind in ('personality', 'nsfw'):
+            if kind + '_id' in changes:
+                try:
+                    voice_prompts.selected(kind, changes[kind + '_id'])
+                except ValueError as exc:
+                    raise HTTPException(400, str(exc)) from exc
         if 'font_id' in changes:
             try:
                 fonts.resolve_font(changes['font_id'])
@@ -386,6 +404,8 @@ class JobRequest(BaseModel):
     context_note: str = Field(default='', max_length=4000)
     exclude_effects: bool = True
     negative_text: bool = True
+    personality_id: str = Field(default='', max_length=64)
+    nsfw_id: str = Field(default='', max_length=64)
 
 
 def run_job(job_id, request):

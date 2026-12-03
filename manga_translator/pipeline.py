@@ -1,5 +1,5 @@
 """One page is completely processed before the next page starts."""
-from . import models, storage, translation, fonts
+from . import models, storage, translation, fonts, voice_prompts
 from .geometry import reading_order
 from .effects import is_excluded
 
@@ -54,6 +54,9 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
     if request.action == 'translate' or full:
         if not request.model.strip():
             raise ValueError('Ollama 번역 모델을 선택해 주세요.')
+        personality_id = getattr(request, 'personality_id', '')
+        nsfw_id = getattr(request, 'nsfw_id', '')
+        voice_prompts.instructions(personality_id, nsfw_id)
         models.unload()
         current = '\n'.join(f"{i+1}. {r['source']}" for i, r in enumerate(state['regions']) if r['enabled'] and not is_excluded(state, r))
         context = (f'Character relationships and story notes:\n{getattr(request, "context_note", "")}\n\n'
@@ -67,7 +70,9 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
             progress(f'Ollama 한국어 번역 {index+1}/{len(targets)}',
                      (.65 if full else .05) + (.25 if full else .8)*index/max(len(targets), 1))
             region['translation'] = translation.translate(region['source'], request.model, context,
-                                                          request.glossary, request.style, getattr(request, 'tone', 'preserve'), cancel_token)
+                                                          request.glossary, request.style, getattr(request, 'tone', 'preserve'), cancel_token,
+                                                          personality_id=region.get('personality_id') or personality_id,
+                                                          nsfw_id=region.get('nsfw_id') or nsfw_id)
             state['revision'] += 1
             storage.save(state)
     if request.action in ('translate', 'render', 'full'):

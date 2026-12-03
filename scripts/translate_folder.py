@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from manga_translator import config, models, storage, translation, folder_workspace
+from manga_translator import config, models, storage, translation, folder_workspace, voice_prompts
 from manga_translator.geometry import reading_order
 from manga_translator.effects import is_excluded
 from PIL import Image, ImageOps
@@ -121,7 +121,9 @@ def run(args, source, output, checkpoint, files):
     glossary = args.glossary.read_text(encoding='utf-8') if args.glossary else ''
     analysis_key = fingerprint([args.size, args.confidence, not args.no_tiles, config.BUBBLE_REVISION,
                                 config.OCR_REVISION, not args.no_negative_text, 'negative-text-fallback-v3'])
-    translation_key = fingerprint([model, glossary, args.style, args.tone, args.context_note, not args.include_effects, 'effect-filter-v1'])
+    voice_prompts.instructions(args.personality_id, args.nsfw_id)
+    translation_key = fingerprint([model, glossary, args.style, args.tone, args.context_note, not args.include_effects,
+                                   args.personality_id, args.nsfw_id, voice_prompts.DATA, 'voice-profile-v1'])
     storage.DATA = checkpoint / 'projects'
     storage.DATA.mkdir(exist_ok=True)
     analyzed, completed, errors, warnings_list = 0, 0, [], []
@@ -195,7 +197,9 @@ def run(args, source, output, checkpoint, files):
                 for number, region in enumerate(state['regions'], 1):
                     if not region['enabled'] or is_excluded(state, region) or not region['source'].strip() or region['translation'].strip():
                         continue
-                    region['translation'] = translation.translate(region['source'], model, context, glossary, args.style, args.tone)
+                    region['translation'] = translation.translate(region['source'], model, context, glossary, args.style, args.tone,
+                        personality_id=region.get('personality_id') or args.personality_id,
+                        nsfw_id=region.get('nsfw_id') or args.nsfw_id)
                     state['revision'] += 1
                     storage.save(state)
                     print(f'  번역 {number}/{len(state["regions"])}: {region["translation"]}', flush=True)
@@ -249,6 +253,8 @@ def main():
     parser.add_argument('--style', default='자연스러운 만화 대사')
     parser.add_argument('--tone', choices=['preserve', 'casual', 'polite'], default='preserve')
     parser.add_argument('--context-note', default='', help='인물 관계나 상황 메모')
+    parser.add_argument('--personality-id', default='', help='기본 성격 ID, 예: personality_1')
+    parser.add_argument('--nsfw-id', default='', help='기본 NSFW 성향 ID, 예: nsfw_1')
     parser.add_argument('--include-effects', action='store_true', help='효과음도 번역에 포함')
     parser.add_argument('--force', action='store_true', help='기존 분석·번역 대신 처음부터 처리')
     args = parser.parse_args()

@@ -6,6 +6,7 @@ from contextlib import nullcontext
 import httpx
 
 from .config import OLLAMA_URL
+from .voice_prompts import instructions
 
 
 def available_models():
@@ -41,14 +42,26 @@ def register_hint(text, tone):
             'Preserve imperatives, insults, hesitations, excitement and relationships.', True)
 
 
-def translate(text, model, context='', glossary='', style='자연스러운 만화 대사', tone='preserve', cancel_token=None):
+def translate(text, model, context='', glossary='', style='자연스러운 만화 대사', tone='preserve', cancel_token=None,
+              personality_id='', nsfw_id=''):
     if not text.strip():
         return ''
     if not model.strip():
         raise ValueError('Ollama 번역 모델을 선택해 주세요.')
-    speech_rule, avoid_polite = register_hint(text, tone)
+    voice, register = instructions(personality_id, nsfw_id)
+    if tone == 'preserve' and register in ('banmal', 'haeyo', 'formal', 'narration'):
+        speech_rule, avoid_polite = {
+            'banmal': ('Use natural Korean banmal consistently, without polite endings.', True),
+            'haeyo': ('Use natural Korean haeyo-style consistently, without formal -seumnida endings.', False),
+            'formal': ('Use modern formal Korean: -seumnida, -seumnikka, -sipsio. Keep this register even when angry.', False),
+            'narration': ('Use natural Korean narration with plain descriptive endings. Do not address the reader politely.', True),
+        }[register]
+    else:
+        speech_rule, avoid_polite = register_hint(text, tone)
+    voice += ('\nThe following speech-level requirement takes priority over conflicting profile wording: '
+              + speech_rule + '\n') if voice else ''
     # Both general models and Hy-MT receive context and speech-level constraints.
-    reference = ''
+    reference = voice
     if context.strip():
         reference += f'Reference dialogue/context (do NOT translate this section):\n{context[-6500:]}\n\n'
     if glossary.strip():

@@ -13,6 +13,7 @@
 .font-upload{display:block;font-size:.75rem;text-align:center;color:#5562b5;border:1px dashed #c4cceb;padding:9px;border-radius:6px;cursor:pointer;margin:8px 0}
 .font-upload:has(input:disabled){opacity:.45;cursor:default}
 .secondary-workflow{margin-top:-6px}.secondary-workflow button{font-size:.72rem}
+.prompt-preview{max-height:110px;overflow-y:auto;overflow-wrap:anywhere}.text-color-preview{font-size:20px;font-weight:800;line-height:1.5;padding:12px 0;background-clip:text;-webkit-background-clip:text}.selected-editor input[type=color]{width:100%;height:38px;padding:3px}
 .tools{flex-wrap:wrap}.tools #deleteSelectedButton{color:#aa6671}.tools #undoEditButton{color:#6473ac}
 .library{max-height:calc(100vh - 78px);overflow-y:auto}.library .page-list{flex:1;min-height:130px}
 .canvas-scroll canvas{position:relative;pointer-events:auto;z-index:1}

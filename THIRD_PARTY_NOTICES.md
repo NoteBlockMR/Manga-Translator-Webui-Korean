@@ -1,5 +1,13 @@
 # Third-party components
 
+Voice preset text and character/intimate-delivery rules were imported at the user's
+request from their local `LMRPGTranslator-Python-main` project: `lmt_core/personality_presets.json`,
+`lmt_core/translate/api.py`, `lmt_core/translate/voice_profiles.py`, and
+`recovered-0.3.0-source/electron/renderer/app.js`. The bundled snapshot is
+`manga_translator/voice_presets.json`; it records hashes of the preset sources.
+No game data, saved character profiles, credentials, or configuration was copied.
+Upstream ownership and license terms for these texts remain applicable.
+
 This source archive does not bundle pretrained weights, Python packages, AMD drivers,
 Ollama binaries, user fonts, or manga files. Setup downloads dependencies separately.
 

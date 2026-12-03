@@ -11,7 +11,7 @@ ROOT_FILES = [
     'setup.bat', 'setup-ollama.bat', 'start.bat', 'translate-folder.bat', 'build-source.bat',
     'setup-rocm.ps1', 'start.ps1',
 ]
-SOURCE_DIRS = {'manga_translator': {'.py'}, 'scripts': {'.py'},
+SOURCE_DIRS = {'manga_translator': {'.py', '.json'}, 'scripts': {'.py'},
                'static': {'.js', '.css', '.html'}, 'tests': {'.py'}}
 
 
