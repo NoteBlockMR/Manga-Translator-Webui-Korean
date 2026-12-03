@@ -124,7 +124,7 @@ def main():
          '-r', ROOT / 'requirements.txt', '-c', ROOT / 'constraints.txt'])
     run([python, '-m', 'pip', 'check'])
     (ROOT / 'runtime.json').write_text(json.dumps({'gpu_target': target, 'torch': TORCH, 'rocm': '10.1.0'}, indent=2), encoding='utf-8')
-    if not args.skip_models and confirm('Download speech bubble and Japanese OCR models now?', default=True, assume_yes=args.yes):
+    if not args.skip_models and confirm('Download speech bubble, text-line and Japanese OCR models now?', default=True, assume_yes=args.yes):
         run([python, ROOT / 'scripts/download_models.py'])
     ollama = find_ollama()
     if ollama is None:

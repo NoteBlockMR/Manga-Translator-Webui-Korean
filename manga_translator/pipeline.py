@@ -47,12 +47,12 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
             storage.snapshot_edit(state, label='일본어 OCR')
         for index, region in enumerate(targets):
             progress(f'일본어 OCR {index+1}/{len(targets)}', .42 + (.2 if full else .52)*index/max(len(targets), 1))
-            crop = storage.ocr_crop(state, region)
-            source = models.ocr(crop) if crop is not None else ''
+            groups = storage.ocr_crop_groups(state, region)
+            source = '\n'.join(''.join(models.ocr(crop) for crop in group) for group in groups)
             if source != region['source']:
                 region['effect_note'] = ''
             region['source'] = source
-            region['warning'] = '' if crop is not None else '글자 픽셀이 거의 없습니다. 마스크를 확인하세요.'
+            region['warning'] = '' if groups else '글자 픽셀이 거의 없습니다. 마스크를 확인하세요.'
             state['revision'] += 1
             storage.save(state)
     if request.action == 'translate' or full:

@@ -12,6 +12,8 @@ os.environ.setdefault('HF_HUB_DISABLE_TELEMETRY', '1')
 OLLAMA_URL = os.environ.get('OLLAMA_URL', 'http://127.0.0.1:11434').rstrip('/')
 BUBBLE_REPO = 'kitsumed/yolov8m_seg-speech-bubble'
 BUBBLE_REVISION = '72da69887f170d64734b14f3f0fc9e41762d01e0'
+TEXT_REPO = 'ogkalu/manga-text-detector-yolov8s'
+TEXT_REVISION = '22b5bc82abbb89de0c3abc7c44ce2e04fd55f990'
 OCR_REPO = 'kha-white/manga-ocr-base'
 OCR_REVISION = 'aa6573bd10b0d446cbf622e29c3e084914df9741'
 MAX_PIXELS = 40_000_000

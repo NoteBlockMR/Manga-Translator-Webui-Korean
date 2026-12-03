@@ -15,6 +15,7 @@ Ollama binaries, user fonts, or manga files. Setup downloads dependencies separa
 | --- | --- |
 | Ultralytics | https://github.com/ultralytics/ultralytics — AGPL-3.0 / separate enterprise licensing |
 | Speech bubble model | https://huggingface.co/kitsumed/yolov8m_seg-speech-bubble — model card: GPL-3.0 |
+| Manga text-line model | https://huggingface.co/ogkalu/manga-text-detector-yolov8s — source model card; pinned revision in config.py |
 | Manga OCR | https://github.com/kha-white/manga-ocr and https://huggingface.co/kha-white/manga-ocr-base — Apache-2.0 |
 | PyTorch | https://github.com/pytorch/pytorch — BSD-style license and bundled component notices |
 | ROCm | https://github.com/ROCm/TheRock — component-specific licenses |

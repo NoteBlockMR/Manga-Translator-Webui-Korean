@@ -28,7 +28,7 @@ from manga_translator.cancellation import CancelToken, JobCancelled
 from manga_translator.effects import is_excluded, is_effect
 from manga_translator import voice_prompts, comic_archives
 
-app = FastAPI(title='초대형소녀 역식툴', version='0.5.2')
+app = FastAPI(title='초대형소녀 역식툴', version='0.6.0')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -277,7 +277,7 @@ class RegionEdit(BaseModel):
     color_start: str | None = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
     color_end: str | None = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
     gradient_direction: Literal['down', 'up', 'right', 'left', 'down_right', 'up_left', 'down_left', 'up_right'] | None = None
-    writing_mode: Literal['horizontal', 'vertical'] | None = None
+    writing_mode: Literal['auto', 'horizontal', 'vertical', 'vertical_rl'] | None = None
     speaker: str | None = Field(default=None, max_length=80)
     effect_note: str | None = Field(default=None, max_length=1000)
     inpaint_method: Literal['telea', 'lama'] | None = None

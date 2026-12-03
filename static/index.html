@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>초대형소녀 역식툴</title>
-  <link rel="stylesheet" href="/static/style.css?v=0.5.2">
-  <link rel="stylesheet" href="/static/features.css?v=0.5.2">
-  <script src="/static/app.js?v=0.5.2" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=0.6.0">
+  <link rel="stylesheet" href="/static/features.css?v=0.6.0">
+  <script src="/static/app.js?v=0.6.0" defer></script>
 </head>
 <body>
   <header class="header">
@@ -88,7 +88,7 @@
       <label class="check retranslate"><input id="explainEffects" type="checkbox"> 번역할 때 효과음 해설도 만들기</label>
       <p class="help">효과음 해설은 읽기 화면에 표시하며 원본 그림을 지우지 않습니다. 감지되지 않은 효과음은 영역을 직접 추가하고 OCR 후 효과음으로 지정하세요.</p>
       <label class="check retranslate"><input id="negativeText" type="checkbox" checked> 검은 독백의 흰 글자 보완 감지</label>
-      <p class="help">집중선형·검은 독백은 흰 글자 묶음을 찾아 OCR로 넘깁니다. 보완 감지는 모델 신뢰도와 별도로 동작하며 다음 분석부터 적용됩니다.</p>
+      <p class="help">학습된 만화 글자 모델로 실제 글자와 교차 확인합니다. 검은 독백의 추가 감지는 이 설정을 따르며, 변경은 다음 분석부터 적용됩니다.</p>
       <p class="help">효과음으로 지정한 영역과 효과음 후보는 번역·글자 제거·조판을 건너뜁니다. 잘못 분류된 영역은 글자 종류를 대사로 지정하세요.</p>
       <p class="help">선택하면 직접 고친 번역도 재번역합니다. 전체 번역은 앞 페이지의 대사와 번역을 참고합니다.</p>
       <label class="field-label" for="fontSelect">페이지 폰트</label><select id="fontSelect"><option value="">기본 폰트 · 맑은 고딕</option></select>

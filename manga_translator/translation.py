@@ -7,6 +7,7 @@ import httpx
 
 from .config import OLLAMA_URL
 from .voice_prompts import instructions
+from .ocr_cleanup import normalize_japanese_ocr
 
 
 def available_models():
@@ -46,6 +47,9 @@ def translate(text, model, context='', glossary='', style='자연스러운 만�
               personality_id='', nsfw_id=''):
     if not text.strip():
         return ''
+    text = normalize_japanese_ocr(text)
+    if not any(char.isalnum() for char in text):
+        return text.strip()
     if not model.strip():
         raise ValueError('Ollama 번역 모델을 선택해 주세요.')
     voice, register = instructions(personality_id, nsfw_id)

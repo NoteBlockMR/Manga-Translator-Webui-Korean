@@ -100,10 +100,16 @@ def erase_region(rgb, bubble, ink, margin, method, progress, cancel_token, polar
 
 def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
                    text_fill='auto', color_start='#ff4d8d', color_end='#7856ff', gradient_direction='down',
-                   writing_mode='horizontal', reference_rgb=None, inpaint_method='telea', erase_only=False,
-                   fill_progress=lambda message: None, cancel_token=None, polarity='auto'):
+                   writing_mode='auto', reference_rgb=None, inpaint_method='telea', erase_only=False,
+                   fill_progress=lambda message: None, cancel_token=None, polarity='auto', text_direction=''):
     """Erase only selected ink, then place complete text inside a safe rectangle."""
     safe = safe_mask(bubble, margin)
+    if writing_mode == 'auto':
+        if text_direction in ('vertical','horizontal'):
+            writing_mode=text_direction
+        else:
+            ys,xs=np.nonzero(ink)
+            writing_mode='vertical' if len(xs) and np.ptp(ys)+1>(np.ptp(xs)+1)*1.4 else 'horizontal'
     if erase_only:
         return erase_region(rgb, bubble, ink, margin, inpaint_method, fill_progress, cancel_token, polarity)
     rect = largest_rectangle(safe)
@@ -118,7 +124,7 @@ def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
         font = ImageFont.truetype(path, size)
         ascent, descent = font.getmetrics()
         line_height = ascent + descent + max(1, int(size * .12))
-        if writing_mode == 'vertical':
+        if writing_mode in ('vertical', 'vertical_rl'):
             rows = int(height // line_height)
             if rows < 1:
                 continue
@@ -142,13 +148,13 @@ def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
     top = y1 + (y2-y1-len(lines)*line_height) / 2
     reference = rgb if reference_rgb is None else reference_rgb
     foreground = (*text_color(reference, bubble, ink, polarity), 255)
-    if writing_mode == 'vertical':
-        right = x1 + (x2-x1+len(lines)*line_height)/2
+    if writing_mode in ('vertical', 'vertical_rl'):
+        block_left=x1+(x2-x1-len(lines)*line_height)/2
         for column, line in enumerate(lines):
             top = y1 + (y2-y1-max(map(len, lines))*line_height)/2
             for row, char in enumerate(line):
-                # Upright Korean glyphs; columns progress from right to left.
-                left = right-(column+.5)*line_height-font.getlength(char)/2
+                index=column if writing_mode=='vertical' else len(lines)-1-column
+                left=block_left+(index+.5)*line_height-font.getlength(char)/2
                 draw.text((left, top+row*line_height), char, font=font, fill=foreground)
     else:
         for index, line in enumerate(lines):

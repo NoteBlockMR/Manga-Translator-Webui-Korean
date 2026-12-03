@@ -120,10 +120,11 @@ def run(args, source, output, checkpoint, files):
         raise ValueError('설치된 Ollama 모델이 없습니다. --model에 설치된 모델명을 지정하세요.')
     glossary = args.glossary.read_text(encoding='utf-8') if args.glossary else ''
     analysis_key = fingerprint([args.size, args.confidence, not args.no_tiles, config.BUBBLE_REVISION,
-                                config.OCR_REVISION, not args.no_negative_text, 'aligned-text-polarity-v4'])
+                                config.OCR_REVISION, config.TEXT_REVISION, not args.no_negative_text, 'learned-text-lines-v7'])
     voice_prompts.instructions(args.personality_id, args.nsfw_id)
     translation_key = fingerprint([model, glossary, args.style, args.tone, args.context_note, not args.include_effects,
                                    args.personality_id, args.nsfw_id, voice_prompts.DATA, args.explain_effects, 'reader-colors-v2'])
+    render_key = fingerprint(['source-orientation-vertical-ltr-v1'])
     storage.DATA = checkpoint / 'projects'
     storage.DATA.mkdir(exist_ok=True)
     analyzed, completed, errors, warnings_list = 0, 0, [], []
@@ -172,11 +173,11 @@ def run(args, source, output, checkpoint, files):
                 for number, region in enumerate(state['regions'], 1):
                     if region.get('batch_ocr_done'):
                         continue
-                    crop = storage.ocr_crop(state, region)
-                    source = models.ocr(crop) if crop is not None else ''
-                    if source != region['source']:
+                    groups = storage.ocr_crop_groups(state, region)
+                    source_text = '\n'.join(''.join(models.ocr(crop) for crop in group) for group in groups)
+                    if source_text != region['source']:
                         region['effect_note'] = ''
-                    region['source'] = source
+                    region['source'] = source_text
                     region['batch_ocr_done'] = True
                     state['revision'] += 1
                     storage.save(state)
@@ -223,9 +224,10 @@ def run(args, source, output, checkpoint, files):
                         state['revision'] += 1
                         storage.save(state)
                 saved = Path(state.get('saved_output', ''))
-                if (state['output_revision'] != state['revision'] or not state.get('saved_output') or
+                if (entry.get('render_key') != render_key or state['output_revision'] != state['revision'] or not state.get('saved_output') or
                         not saved.is_file() or not saved.is_relative_to(output / 'translated')):
                     storage.render(state, lambda message: print('  '+message, flush=True))
+                entry['render_key'] = render_key
                 entry['output'] = str(Path(state['saved_output']).relative_to(output))
                 completed += 1
                 previous_context = '\n'.join(f"{r['source']} => {r['translation']}" for r in state['regions'] if r['enabled'] and not is_excluded(state, r))

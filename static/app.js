@@ -130,7 +130,7 @@ function renderEditor() {
   const r=selected();
   if(!r) { $('regionEditor').innerHTML='<p class="placeholder">말풍선을 선택하면 원문과 번역문을<br>확인하고 다듬을 수 있습니다.</p>';return; }
   $('regionEditor').innerHTML=`<div class="editor-title"><span>말풍선 ${r.number}</span><button id="deleteRegion">영역 삭제</button></div>
-    <p class="region-meta">${r.manual?'직접 추가':r.detection_source==='negative_text'?'흰 글자 보완 감지':`감지 신뢰도 ${Math.round(r.confidence*100)}%`} · ${r.refined?'경계 보정됨':'마스크 확인 권장'} · 글자 ${r.ink_pixels.toLocaleString()}px</p>
+    <p class="region-meta">${r.manual?'직접 추가':r.detection_source==='negative_text'?'흰 글자 보완 감지':r.detection_source==='color_text'?'색상 글자 보완 감지':`감지 신뢰도 ${Math.round(r.confidence*100)}%`} · ${r.refined?'경계 보정됨':'마스크 확인 권장'} · 글자 ${r.ink_pixels.toLocaleString()}px</p>
     <img class="crop-preview" src="${r.crop_url}" alt="선택한 말풍선 원본">
     <label class="check"><input id="regionEnabled" type="checkbox" ${r.enabled?'checked':''}> 이 말풍선 번역에 포함</label>
     <label for="textKind">글자 종류</label><select id="textKind"><option value="auto" ${!r.text_kind||r.text_kind==='auto'?'selected':''}>자동 판별</option><option value="dialogue" ${r.text_kind==='dialogue'?'selected':''}>대사 · 효과음 후보여도 번역</option><option value="effect" ${r.text_kind==='effect'?'selected':''}>효과음 · 제외 설정 적용</option></select>
@@ -155,7 +155,7 @@ function renderEditor() {
     <label for="inkMode">글자 · 배경 명암</label><select id="inkMode"><option value="auto" ${!r.ink_mode||r.ink_mode==='auto'?'selected':''}>자동 · 중앙부 기준</option><option value="dark_on_light" ${r.ink_mode==='dark_on_light'?'selected':''}>밝은 배경 · 검은 글자</option><option value="light_on_dark" ${r.ink_mode==='light_on_dark'?'selected':''}>검은 배경 · 흰 글자</option></select>
     <p class="help">현재 마스크 판별: <span id="inkPolarityLabel">${r.ink_polarity==='light_on_dark'?'검은 배경 · 밝은 글자':'밝은 배경 · 어두운 글자'}</span>. 명암을 바꾸고 저장하면 글자 마스크를 다시 계산합니다. 직접 칠한 마스크도 교체되며 Ctrl+Z로 복구할 수 있습니다. OCR도 다시 실행하세요.</p>
     <label>최대 글자 크기 (자동 맞춤)<input id="fontInput" type="number" min="10" max="80" value="${r.max_font}"></label>
-    <label for="writingMode">글자 배치</label><select id="writingMode"><option value="horizontal" ${r.writing_mode!=='vertical'?'selected':''}>가로쓰기</option><option value="vertical" ${r.writing_mode==='vertical'?'selected':''}>세로쓰기 · 오른쪽 열부터</option></select>
+    <label for="writingMode">글자 배치</label><select id="writingMode"><option value="auto" ${!r.writing_mode||r.writing_mode==='auto'?'selected':''}>자동 · 세로 원문은 왼쪽 열부터</option><option value="horizontal" ${r.writing_mode==='horizontal'?'selected':''}>가로쓰기</option><option value="vertical" ${r.writing_mode==='vertical'?'selected':''}>세로쓰기 · 왼쪽 → 오른쪽</option><option value="vertical_rl" ${r.writing_mode==='vertical_rl'?'selected':''}>세로쓰기 · 오른쪽 → 왼쪽</option></select>
     <label for="regionFont">이 말풍선 폰트</label><select id="regionFont"><option value="">페이지 폰트 사용</option>${fontItems.map(f=>`<option value="${escapeHtml(f.id)}" ${r.font_id===f.id?'selected':''}>${escapeHtml(f.name)}</option>`).join('')}</select>
     <details class="settings"><summary>글자 색상 · 그라디언트 방향</summary>
       <label for="textFill">색상 모드</label><select id="textFill"><option value="auto" ${!r.text_fill||r.text_fill==='auto'?'selected':''}>원본 글자색 자동 유지</option><option value="solid" ${r.text_fill==='solid'?'selected':''}>단색 · 시작색</option><option value="gradient" ${r.text_fill==='gradient'?'selected':''}>두 색 그라디언트</option></select>

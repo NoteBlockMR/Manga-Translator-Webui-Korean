@@ -8,13 +8,16 @@ from PIL import Image
 
 from . import config
 from .geometry import refine_bubble, has_bubble_interior
-from .negative_text import detect_negative_text, merge_negative_candidates
 from . import inpainting
 from .text_evidence import has_text_layout
+from .text_regions import group_lines, reconcile_balloons
+from .ocr_cleanup import normalize_japanese_ocr
+from .color_text import detect_color_text, combine_color_regions
 
 MODEL_LOCK = threading.RLock()
 _detector = None
 _ocr = None
+_text_detector = None
 
 
 def device():
@@ -34,6 +37,7 @@ def detector():
 
 
 def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args: None, negative_text=True):
+    global _text_detector
     with MODEL_LOCK:
         inpainting.unload()
         model = detector()
@@ -83,9 +87,30 @@ def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args
         for candidate in sorted(candidates, key=lambda c: -c['confidence']):
             if not any(_mask_iou(candidate, other) > .45 for other in kept):
                 kept.append(candidate)
-        if negative_text:
-            kept = merge_negative_candidates(kept, detect_negative_text(rgb, progress))
-        return kept
+        progress('학습된 만화 글자 모델 준비 중', .35)
+        if _text_detector is None:
+            from huggingface_hub import hf_hub_download
+            from ultralytics import YOLO
+            path=hf_hub_download(config.TEXT_REPO,'manga-text-detector.pt',revision=config.TEXT_REVISION)
+            _text_detector=YOLO(path)
+        lines=[]
+        for index,(ox,oy,ex,ey) in enumerate(windows):
+            progress(f'실제 글자 영역 교차 확인 {index+1}/{len(windows)}', .36+.04*index/len(windows))
+            result=_text_detector.predict(image.crop((ox,oy,ex,ey)),conf=min(.25,confidence),imgsz=size,device=device(),verbose=False)[0]
+            for box in result.boxes:
+                x,y,r,b=box.xyxy[0].tolist()
+                coords=[max(0,int(x)+ox),max(0,int(y)+oy),min(width,int(np.ceil(r))+ox),min(height,int(np.ceil(b))+oy)]
+                if coords[2]-coords[0]<3 or coords[3]-coords[1]<5:continue
+                if index and ((ox>0 and x<3) or (oy>0 and y<3) or (ex<width and r>ex-ox-3) or (ey<height and b>ey-oy-3)):continue
+                if any(_box_overlap(coords,other['bbox'])>.7 for other in lines):continue
+                lines.append({'bbox':coords,'confidence':float(box.conf.item())})
+        regions=reconcile_balloons(kept,group_lines(lines,rgb),rgb,negative_text,min_confidence=max(.82,confidence))
+        return combine_color_regions(regions,detect_color_text(rgb))
+
+
+def _box_overlap(a,b):
+    x,y,r,bottom=max(a[0],b[0]),max(a[1],b[1]),min(a[2],b[2]),min(a[3],b[3])
+    return max(0,r-x)*max(0,bottom-y)/max(1,min((a[2]-a[0])*(a[3]-a[1]),(b[2]-b[0])*(b[3]-b[1])))
 
 
 def _mask_iou(a, b):
@@ -119,15 +144,15 @@ def ocr(image):
         with torch.inference_mode():
             tokens = model.generate(values.to(model.device), max_new_tokens=180, num_beams=1)
         text = tokenizer.decode(tokens[0], skip_special_tokens=True)
-        return re.sub(r'\s+', '', text).replace('…', '...')
+        return normalize_japanese_ocr(re.sub(r'\s+', '', text).replace('…', '...'))
 
 
 def unload():
     """Release image models before Ollama loads a larger translation model."""
-    global _detector, _ocr
+    global _detector, _ocr, _text_detector
     with MODEL_LOCK:
         inpainting.unload()
-        _detector = _ocr = None
+        _detector = _ocr = _text_detector = None
         gc.collect()
         import torch
         if torch.cuda.is_available():

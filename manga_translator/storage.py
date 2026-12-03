@@ -16,6 +16,7 @@ from .geometry import extract_ink, polygons, reading_order, dark_background
 from .rendering import compose_region
 from . import folder_workspace
 from .effects import is_excluded, exclusion_reason, is_effect
+from .color_text import color_seed
 
 STATE_LOCK = threading.RLock()
 
@@ -77,7 +78,7 @@ def output_path(state):
     return path / 'translated.png'
 
 
-def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, detection_source='model', ink_mode='auto'):
+def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, detection_source='model', ink_mode='auto', text_bbox=None, text_direction='', text_color_hint=None, color_text_lines=None):
     image = original(state)
     x1, y1, x2, y2 = bbox
     crop = np.asarray(image)[y1:y2, x1:x2]
@@ -87,10 +88,12 @@ def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, 
               'margin': 3, 'expansion': 1, 'max_font': 42, 'font_id': '', 'warning': '', 'text_kind': 'auto',
               'personality_id': '', 'nsfw_id': '', 'text_fill': 'auto',
               'color_start': '#ff4d8d', 'color_end': '#7856ff', 'gradient_direction': 'down',
-              'writing_mode': 'horizontal', 'speaker': '', 'effect_note': ''}
-    region.update(inpaint_method='telea', erase_only=False, ink_mode=ink_mode)
+              'writing_mode': 'auto', 'speaker': '', 'effect_note': '', 'text_bbox': text_bbox, 'text_direction': text_direction}
+    region.update(inpaint_method='telea', erase_only=False, ink_mode=ink_mode,
+                  text_color_hint=text_color_hint, color_text_lines=color_text_lines)
     Image.fromarray(bubble).save(mask_path(state, region))
-    ink = extract_ink(crop, bubble, polarity=ink_mode)
+    ink = automatic_ink(crop, bubble, region)
+    ink = limit_text_ink(ink, region)
     region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble, ink_mode) else 'dark_on_light'
     Image.fromarray(ink).save(mask_path(state, region, 'ink'))
     image.crop(bbox).save(mask_path(state, region, 'crop'))
@@ -102,10 +105,35 @@ def refresh_ink(state, region):
     crop = np.array(original(state).crop(region['bbox']))
     bubble = mask(state, region)
     ink_mode = region.get('ink_mode', 'auto')
-    ink = extract_ink(crop, bubble, region['margin'], region['expansion'], polarity=ink_mode)
+    ink = automatic_ink(crop, bubble, region)
+    ink = limit_text_ink(ink, region)
     region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble, ink_mode) else 'dark_on_light'
     region['ink_manual'] = False
     Image.fromarray(ink).save(mask_path(state, region, 'ink'))
+
+
+def automatic_ink(crop, bubble, region):
+    if region.get('text_color_hint'):
+        seed=color_seed(crop,region['text_color_hint'])
+        lines=region.get('color_text_lines') or []
+        height=float(np.median([b-y for _,y,_,b in lines])) if lines else 16
+        radius=max(2,min(12,round(height*.18)+region.get('expansion',1)))
+        seed=cv2.dilate(seed,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(2*radius+1,)*2))
+        from .geometry import safe_mask
+        seed[safe_mask(bubble,region.get('margin',3))==0]=0
+        return seed
+    return extract_ink(crop,bubble,region.get('margin',3),region.get('expansion',1),polarity=region.get('ink_mode','auto'))
+
+
+def limit_text_ink(ink, region):
+    if not region.get('text_bbox'):
+        return ink
+    x,y,_,_=region['bbox'];tx,ty,tr,tb=region['text_bbox']
+    selected=np.zeros_like(ink)
+    padding=6 if region.get('text_color_hint') else 3
+    x1,y1,x2,y2=max(0,tx-x-padding),max(0,ty-y-padding),min(ink.shape[1],tr-x+padding),min(ink.shape[0],tb-y+padding)
+    selected[y1:y2,x1:x2]=ink[y1:y2,x1:x2]
+    return selected
 
 
 def ensure_ink_polarity(state, region):
@@ -218,13 +246,46 @@ def ocr_crop(state, region):
     if len(xs) < 8:
         return None
     bubble = mask(state, region)
-    if dark_background(crop, bubble, region.get('ink_mode', 'auto')):
+    if region.get('text_color_hint'):
+        seed=(color_seed(crop,region['text_color_hint'])>0)&(ink>0)
+        crop=np.full_like(crop,255);crop[seed]=0
+    elif dark_background(crop, bubble, region.get('ink_mode', 'auto')):
         crop = 255-crop
     crop[bubble == 0] = 255
     padding = 5
     return Image.fromarray(crop).crop((max(0, int(xs.min())-padding), max(0, int(ys.min())-padding),
                                       min(crop.shape[1], int(xs.max())+padding+1),
                                       min(crop.shape[0], int(ys.max())+padding+1)))
+
+
+def ocr_crop_groups(state, region):
+    if not region.get('color_text_lines'):
+        crop=ocr_crop(state,region)
+        return [[crop]] if crop is not None else []
+    original_pixels=np.array(original(state))
+    groups=[]
+    for x,y,r,b in region['color_text_lines']:
+        x,y,r,b=max(0,x-3),max(0,y-3),min(original_pixels.shape[1],r+3),min(original_pixels.shape[0],b+3)
+        pixels=original_pixels[y:b,x:r]
+        seed=color_seed(pixels,region['text_color_hint'])
+        normalized=np.full_like(pixels,255);normalized[seed>0]=0
+        # Very wide lines become unreadable when Manga OCR squashes them into
+        # its square input. Split at low-ink columns before resizing.
+        width=normalized.shape[1];step=max(32,normalized.shape[0]*6);left=0;crops=[]
+        counts=np.sum(seed>0,axis=0)
+        while left<width:
+            right=min(width,left+step)
+            if right<width:
+                gaps=np.where(counts[left+step//2:right]==0)[0]
+                if len(gaps):right=left+step//2+int(gaps[-1])+1
+            if np.any(seed[:,left:right]):crops.append(Image.fromarray(normalized[:,left:right]))
+            left=right
+        if crops:groups.append(crops)
+    return groups
+
+
+def ocr_crops(state, region):
+    return [crop for group in ocr_crop_groups(state,region) for crop in group]
 
 
 def prune_outputs(state):
@@ -265,7 +326,7 @@ def render(state, progress=lambda message: None, cancel_token=None):
                                        color_start=region.get('color_start', '#ff4d8d'),
                                        color_end=region.get('color_end', '#7856ff'),
                                        gradient_direction=region.get('gradient_direction', 'down'),
-                                       writing_mode=region.get('writing_mode', 'horizontal'),
+                                       writing_mode=region.get('writing_mode', 'auto'), text_direction=region.get('text_direction', ''),
                                        reference_rgb=original_pixels[y1:y2, x1:x2],
                                        inpaint_method=region.get('inpaint_method', 'telea'),
                                        erase_only=region.get('erase_only', False), fill_progress=progress, cancel_token=cancel_token,
