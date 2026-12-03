@@ -2,6 +2,7 @@ from types import SimpleNamespace
 import hashlib
 import json
 import numpy as np
+import pytest
 from PIL import Image
 
 from scripts import translate_folder as batch
@@ -26,7 +27,7 @@ def test_folder_translation_reaches_second_page_after_japanese_ocr(tmp_path, mon
     args=SimpleNamespace(source=source,output=tmp_path/'output',model='stub',analyze_only=False,
         glossary=None,size=1024,confidence=.3,no_tiles=False,no_negative_text=False,personality_id='',nsfw_id='',
         style='자연스러운 만화 대사',tone='preserve',context_note='',include_effects=False,explain_effects=False,
-        force=False,inpaint_method=None)
+        force=False,inpaint_method=None,separate_vertical_lines=False)
     assert batch.process(args)==0
     progress=json.loads((args.output/'_work/progress.json').read_text(encoding='utf-8'))
     assert set(progress['pages'])=={'000.png','001.png'}
@@ -109,3 +110,61 @@ def test_colored_multiline_caption_is_detected_and_normalized(tmp_path,monkeypat
         assert np.all(colors[:,:,0]==colors[:,:,1])
     ink=storage.mask(state,region,'ink');mask=storage.mask(state,region)
     assert not np.any(ink[safe_mask(mask,region['margin'])==0])
+
+
+@pytest.mark.parametrize('background',[0,255])
+def test_independent_vertical_lines_on_left_and_right_stay_separate(background):
+    rgb=np.full((180,110,3),background,np.uint8)
+    lines=[{'bbox':[20,20,40,140],'confidence':.95},{'bbox':[50,20,70,140],'confidence':.95}]
+    balloon={'bbox':[0,0,110,180],'bubble':np.full((180,110),255,np.uint8)}
+    blocks=group_lines(lines,rgb,[balloon])
+    assert len(blocks)==2
+    regions=reconcile_balloons([balloon],blocks,rgb)
+    assert len(regions)==2
+    assert {tuple(r['text_bbox']) for r in regions}=={tuple(line['bbox']) for line in lines}
+
+
+def test_close_vertical_lines_in_different_balloons_stay_separate():
+    rgb=np.full((180,100,3),255,np.uint8)
+    lines=[{'bbox':[20,20,40,140],'confidence':.95},{'bbox':[44,20,64,140],'confidence':.95}]
+    balloons=[{'bbox':[10,10,42,160],'bubble':np.full((150,32),255,np.uint8)},
+              {'bbox':[43,10,80,160],'bubble':np.full((150,37),255,np.uint8)}]
+    assert len(group_lines(lines,rgb,balloons))==2
+    common={'bbox':[0,0,100,180],'bubble':np.full((180,100),255,np.uint8)}
+    assert len(group_lines(lines,rgb,[common]))==1
+
+
+def test_vertical_lines_with_shifted_starts_are_separate():
+    rgb=np.full((200,100,3),255,np.uint8)
+    lines=[{'bbox':[20,60,40,160],'confidence':.95},{'bbox':[44,20,64,120],'confidence':.95}]
+    assert len(group_lines(lines,rgb))==2
+
+
+def test_force_vertical_line_separation_does_not_split_horizontal_paragraphs():
+    rgb=np.full((200,200,3),255,np.uint8)
+    vertical=[{'bbox':[20,20,40,140],'confidence':.95},{'bbox':[44,20,64,140],'confidence':.95}]
+    horizontal=[{'bbox':[20,20,140,40],'confidence':.95},{'bbox':[20,45,140,65],'confidence':.95}]
+    assert len(group_lines(vertical,rgb,separate_vertical_lines=True))==2
+    assert len(group_lines(horizontal,rgb,separate_vertical_lines=True))==1
+
+
+def test_left_and_right_vertical_regions_are_translated_individually(tmp_path,monkeypatch):
+    from manga_translator import pipeline
+    monkeypatch.setattr(storage,'DATA',tmp_path)
+    monkeypatch.setattr(pipeline.models,'unload',lambda:None)
+    inputs=[]
+    def translate(text,*args,**kwargs):
+        inputs.append(text);return '왼쪽 문장' if text=='左の文章' else '오른쪽 문장'
+    monkeypatch.setattr(pipeline.translation,'translate',translate)
+    image=Image.new('RGB',(110,180),'white');rgb=np.array(image)
+    lines=[{'bbox':[20,20,40,140],'confidence':.95},{'bbox':[50,20,70,140],'confidence':.95}]
+    regions=reconcile_balloons([],group_lines(lines,rgb),rgb)
+    state=storage.create(image,'separate.png')
+    for item,text in zip(regions,['左の文章','右の文章']):
+        storage.add_region(state,**item)['source']=text
+    storage.save(state)
+    request=SimpleNamespace(action='translate',exclude_effects=True,font_id='',model='stub',
+        region_ids=None,context_note='',only_missing=False,glossary='',style='만화 대사',tone='preserve')
+    result=pipeline.process_page(state['id'],request,lambda *args:None)
+    assert inputs==['左の文章','右の文章']
+    assert [r['translation'] for r in result['regions']]==['왼쪽 문장','오른쪽 문장']

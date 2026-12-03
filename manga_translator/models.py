@@ -36,7 +36,7 @@ def detector():
     return _detector
 
 
-def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args: None, negative_text=True):
+def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args: None, negative_text=True, separate_vertical_lines=False):
     global _text_detector
     with MODEL_LOCK:
         inpainting.unload()
@@ -104,7 +104,8 @@ def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args
                 if index and ((ox>0 and x<3) or (oy>0 and y<3) or (ex<width and r>ex-ox-3) or (ey<height and b>ey-oy-3)):continue
                 if any(_box_overlap(coords,other['bbox'])>.7 for other in lines):continue
                 lines.append({'bbox':coords,'confidence':float(box.conf.item())})
-        regions=reconcile_balloons(kept,group_lines(lines,rgb),rgb,negative_text,min_confidence=max(.82,confidence))
+        blocks=group_lines(lines,rgb,kept,separate_vertical_lines)
+        regions=reconcile_balloons(kept,blocks,rgb,negative_text,min_confidence=max(.82,confidence))
         return combine_color_regions(regions,detect_color_text(rgb))
 
 

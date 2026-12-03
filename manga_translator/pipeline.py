@@ -27,7 +27,8 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
     if request.action == 'analyze' or (full and not state['regions'] and not state.get('analysis_complete')):
         progress('말풍선 모델 준비 중', .03)
         detected = models.detect(storage.original(state), request.confidence, request.size, request.detailed, progress,
-                                 negative_text=getattr(request, 'negative_text', True))
+                                 negative_text=getattr(request, 'negative_text', True),
+                                 separate_vertical_lines=getattr(request, 'separate_vertical_lines', False))
         if cancel_token:
             cancel_token.check()
         # Re-analysis can also be undone with Ctrl+Z.

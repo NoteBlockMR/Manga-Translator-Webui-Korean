@@ -3,9 +3,23 @@ import cv2
 import numpy as np
 
 
-def group_lines(lines, rgb):
+def _balloon_anchor(box, balloons):
+    x,y,r,b=box;best=None;best_area=None
+    for index,balloon in enumerate(balloons):
+        bx,by,br,bb=balloon['bbox']
+        ix,iy,ir,ib=max(x,bx),max(y,by),min(r,br),min(b,bb)
+        if ir<=ix or ib<=iy:continue
+        coverage=np.count_nonzero(balloon['bubble'][iy-by:ib-by,ix-bx:ir-bx])/max(1,(r-x)*(b-y))
+        area=np.count_nonzero(balloon['bubble'])
+        if coverage>=.9 and (best_area is None or area<best_area):best,best_area=index,area
+    return best
+
+
+def group_lines(lines, rgb, balloons=None, separate_vertical_lines=False):
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     parents = list(range(len(lines)))
+    anchors=[_balloon_anchor(line['bbox'],balloons or []) for line in lines]
+    group_anchors=[{anchor} if anchor is not None else set() for anchor in anchors]
     def root(i):
         while parents[i] != i:
             parents[i] = parents[parents[i]]
@@ -19,11 +33,18 @@ def group_lines(lines, rgb):
             b=lines[j];bx,by,br,bb=b['bbox']
             if av != vertical(b['bbox']):
                 continue
+            if av and separate_vertical_lines:
+                continue
+            if len(group_anchors[root(i)] | group_anchors[root(j)])>1:
+                continue
             overlap = max(0, min(ab,bb)-max(ay,by)) if av else max(0,min(ar,br)-max(ax,bx))
             shorter = min(ab-ay,bb-by) if av else min(ar-ax,br-bx)
             thickness = min(ar-ax,br-bx) if av else min(ab-ay,bb-by)
             gap = max(ax,bx)-min(ar,br) if av else max(ay,by)-min(ab,bb)
-            if overlap < shorter*.6 or gap > thickness*.65 or gap < -thickness*.5:
+            max_gap=thickness*(.35 if av else .65)
+            if overlap < shorter*.6 or gap > max_gap or gap < -thickness*.5:
+                continue
+            if av and abs(ay-by)>max(thickness*1.5,shorter*.2):
                 continue
             if av:
                 mid=round((max(ax,bx)+min(ar,br))/2)
@@ -38,7 +59,10 @@ def group_lines(lines, rgb):
             dark=[np.median(p)<128 for p in patches]
             if dark[0]!=dark[1] or np.mean(strip < 128 if dark[0] else strip >= 128)<.65:
                 continue
-            parents[root(i)]=root(j)
+            first,second=root(i),root(j)
+            if first!=second:
+                parents[first]=second
+                group_anchors[second]|=group_anchors[first]
     grouped={}
     for i,line in enumerate(lines):grouped.setdefault(root(i),[]).append(line)
     blocks=[]
@@ -52,17 +76,7 @@ def group_lines(lines, rgb):
 
 def reconcile_balloons(balloons, blocks, rgb, negative_text=True, min_confidence=.82):
     height,width=rgb.shape[:2]
-    assignments=[]
-    for block in blocks:
-        x,y,r,b=block['bbox'];best=None;best_area=None
-        for index,balloon in enumerate(balloons):
-            bx,by,br,bb=balloon['bbox']
-            ix,iy,ir,ib=max(x,bx),max(y,by),min(r,br),min(b,bb)
-            if ir<=ix or ib<=iy:continue
-            coverage=np.count_nonzero(balloon['bubble'][iy-by:ib-by,ix-bx:ir-bx])/max(1,(r-x)*(b-y))
-            area=np.count_nonzero(balloon['bubble'])
-            if coverage>=.9 and (best_area is None or area<best_area):best,best_area=index,area
-        assignments.append(best)
+    assignments=[_balloon_anchor(block['bbox'],balloons) for block in blocks]
     result=[]
     for block,anchor in zip(blocks,assignments):
         if anchor is None and block['confidence'] < min_confidence:

@@ -120,7 +120,7 @@ def run(args, source, output, checkpoint, files):
         raise ValueError('설치된 Ollama 모델이 없습니다. --model에 설치된 모델명을 지정하세요.')
     glossary = args.glossary.read_text(encoding='utf-8') if args.glossary else ''
     analysis_key = fingerprint([args.size, args.confidence, not args.no_tiles, config.BUBBLE_REVISION,
-                                config.OCR_REVISION, config.TEXT_REVISION, not args.no_negative_text, 'learned-text-lines-v7'])
+                                config.OCR_REVISION, config.TEXT_REVISION, not args.no_negative_text, args.separate_vertical_lines, 'separate-vertical-lines-v8'])
     voice_prompts.instructions(args.personality_id, args.nsfw_id)
     translation_key = fingerprint([model, glossary, args.style, args.tone, args.context_note, not args.include_effects,
                                    args.personality_id, args.nsfw_id, voice_prompts.DATA, args.explain_effects, 'reader-colors-v2'])
@@ -159,7 +159,8 @@ def run(args, source, output, checkpoint, files):
             if not entry['detected']:
                 candidates = models.detect(storage.original(state), args.confidence, args.size, not args.no_tiles,
                                            lambda message, percent: print(f'  {message}', flush=True),
-                                           negative_text=not args.no_negative_text)
+                                           negative_text=not args.no_negative_text,
+                                           separate_vertical_lines=args.separate_vertical_lines)
                 state['regions'] = []
                 for candidate in candidates:
                     storage.add_region(state, **candidate)
@@ -268,6 +269,7 @@ def main():
     parser.add_argument('--confidence', type=float, default=.3)
     parser.add_argument('--no-tiles', action='store_true')
     parser.add_argument('--no-negative-text', action='store_true', help='검은 독백의 흰 글자 보완 감지 사용 안 함')
+    parser.add_argument('--separate-vertical-lines', action='store_true', help='감지된 세로 줄을 각각 별도 영역으로 처리')
     parser.add_argument('--analyze-only', action='store_true', help='감지·OCR만 실행')
     parser.add_argument('--glossary', type=Path, help='UTF-8 고정 용어 파일')
     parser.add_argument('--style', default='자연스러운 만화 대사')

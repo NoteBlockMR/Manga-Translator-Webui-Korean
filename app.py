@@ -28,7 +28,7 @@ from manga_translator.cancellation import CancelToken, JobCancelled
 from manga_translator.effects import is_excluded, is_effect
 from manga_translator import voice_prompts, comic_archives
 
-app = FastAPI(title='초대형소녀 역식툴', version='0.6.0')
+app = FastAPI(title='초대형소녀 역식툴', version='0.6.1')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -457,6 +457,7 @@ class JobRequest(BaseModel):
     context_note: str = Field(default='', max_length=4000)
     exclude_effects: bool = True
     negative_text: bool = True
+    separate_vertical_lines: bool = False
     personality_id: str = Field(default='', max_length=64)
     nsfw_id: str = Field(default='', max_length=64)
     explain_effects: bool = False

@@ -55,7 +55,7 @@ function updateControls() {
   $('fileInput').disabled = busy; $('demoButton').disabled = busy;
   $('modelSelect').disabled = busy;
   for(const id of ['fontSelect','fontFile','folderButton']) $(id).disabled=busy;
-  for(const id of ['toneSelect','personalitySelect','nsfwSelect','contextNotes','retranslateExisting','excludeEffects','explainEffects','negativeText','detectSize','confidence','detailed','glossary','styleInput']) $(id).disabled=busy;
+  for(const id of ['toneSelect','personalitySelect','nsfwSelect','contextNotes','retranslateExisting','excludeEffects','explainEffects','negativeText','separateVerticalLines','detectSize','confidence','detailed','glossary','styleInput']) $(id).disabled=busy;
   document.querySelectorAll('#regionEditor button,#regionEditor input,#regionEditor textarea,#regionEditor select').forEach(el => el.disabled = busy);
   $('staleLabel').textContent = state?.output_url && (dirty || fontPending || effectsPending || state.output_revision !== state.revision) ? '수정한 내용을 미리보기에 반영해 주세요' : '';
   $('canvas').style.cursor = tool === 'select' ? 'default' : tool === 'rectangle' ? 'crosshair' : 'cell';
@@ -338,6 +338,7 @@ async function startJob(action, extra={}) {
       tone:$('toneSelect').value,context_note:$('contextNotes').value,exclude_effects:$('excludeEffects').checked,negative_text:$('negativeText').checked,
       personality_id:$('personalitySelect').value,nsfw_id:$('nsfwSelect').value,
       explain_effects:$('explainEffects').checked,
+      separate_vertical_lines:$('separateVerticalLines').checked,
       only_missing:!$('retranslateExisting').checked,...extra}});
     activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
   }catch(e){setBusy(false);throw e;}
@@ -435,6 +436,7 @@ async function startBatch(){
       font_id:$('fontSelect').value,tone:$('toneSelect').value,context_note:$('contextNotes').value,exclude_effects:$('excludeEffects').checked,negative_text:$('negativeText').checked,
       personality_id:$('personalitySelect').value,nsfw_id:$('nsfwSelect').value,
       explain_effects:$('explainEffects').checked,
+      separate_vertical_lines:$('separateVerticalLines').checked,
       only_missing:!$('retranslateExisting').checked}});
     activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
   }catch(error){setBusy(false);throw error;}
@@ -495,6 +497,7 @@ async function initialize(){
     $('contextNotes').value=localStorage.getItem('manga.contextNotes')||'';
     $('excludeEffects').checked=localStorage.getItem('manga.excludeEffects')!=='false';
     $('negativeText').checked=localStorage.getItem('manga.negativeText')!=='false';
+    $('separateVerticalLines').checked=localStorage.getItem('manga.separateVerticalLines')==='true';
     $('explainEffects').checked=localStorage.getItem('manga.explainEffects')==='true';
     if($('explainEffects').checked)$('excludeEffects').checked=true;
     await refreshFonts(localStorage.getItem('manga.font')||'');
@@ -533,6 +536,7 @@ for(const kind of ['personality','nsfw'])$(kind+'Select').onchange=()=>{localSto
 $('contextNotes').oninput=()=>localStorage.setItem('manga.contextNotes',$('contextNotes').value);
 $('explainEffects').onchange=()=>{localStorage.setItem('manga.explainEffects',String($('explainEffects').checked));if($('explainEffects').checked){$('excludeEffects').checked=true;localStorage.setItem('manga.excludeEffects','true');updateControls();}};
 $('negativeText').onchange=()=>{localStorage.setItem('manga.negativeText',String($('negativeText').checked));notify('흰 글자 보완 감지 설정은 다음 분석부터 적용됩니다. 기존 페이지는 말풍선 분석 + OCR을 다시 실행하세요.',true);};
+$('separateVerticalLines').onchange=()=>{localStorage.setItem('manga.separateVerticalLines',String($('separateVerticalLines').checked));notify('세로 줄 분리 설정은 다음 말풍선 분석 + OCR부터 적용됩니다.',true);};
 $('excludeEffects').onchange=()=>guard(async()=>{
   if(!$('excludeEffects').checked){$('explainEffects').checked=false;localStorage.setItem('manga.explainEffects','false');}
   localStorage.setItem('manga.excludeEffects',String($('excludeEffects').checked));updateControls();
