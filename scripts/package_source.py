@@ -7,8 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ROOT_FILES = [
     'app.py', 'launcher.py', 'README.md', 'THIRD_PARTY_NOTICES.md',
-    'requirements.txt', 'requirements-rocm.txt', 'constraints.txt', '.gitignore', '.gitattributes',
-    'setup.bat', 'setup-ollama.bat', 'start.bat', 'translate-folder.bat', 'build-source.bat',
+    'requirements.txt', 'requirements-rocm.txt', 'requirements-ocr-gpu.txt', 'constraints.txt', '.gitignore', '.gitattributes',
+    'setup.bat', 'setup-ollama.bat', 'setup-ocr.bat', 'start.bat', 'translate-folder.bat', 'build-source.bat',
     'setup-rocm.ps1', 'start.ps1',
 ]
 SOURCE_DIRS = {'manga_translator': {'.py', '.json'}, 'scripts': {'.py'},

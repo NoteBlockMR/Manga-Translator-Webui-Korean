@@ -6,6 +6,7 @@ from manga_translator import translation
 
 
 def stub_client(monkeypatch, content):
+    content = {'done': True, **content}
     actual_client = httpx.Client
     def factory(**kwargs):
         kwargs['transport'] = httpx.MockTransport(lambda request: httpx.Response(200, json=content))
@@ -55,7 +56,7 @@ def test_long_translation_is_requested_in_order_and_keeps_previous_segment_conte
     result = translation.translate(source, 'hy-mt2', glossary='町 → 마을')
     assert len(requests) == len(chunks) > 1
     for request, chunk in zip(requests, chunks):
-        assert request['messages'][0]['content'].endswith(chunk)
+        assert request['messages'][0]['content'].endswith('<TARGET_TEXT>\n'+chunk+'\n</TARGET_TEXT>')
         assert '町 → 마을' in request['messages'][0]['content']
         assert request['options']['num_predict'] == 2048
     assert 'Previous translated segment' in requests[1]['messages'][0]['content']
@@ -93,3 +94,15 @@ def test_cancellation_stops_before_next_long_translation_segment(monkeypatch):
     with pytest.raises(RuntimeError, match='cancelled'):
         translation.translate('長い文章です。'*160, 'hy-mt2', cancel_token=Token())
     assert len(calls) == 1
+
+
+def test_stream_that_ends_without_done_does_not_return_partial_translation(monkeypatch):
+    streaming_client(monkeypatch, lambda *a: {'message': {'content': '잘리기 전 일부 내용'}})
+    with pytest.raises(RuntimeError, match='완료 신호'):
+        translation.translate('明日は晴れです。', 'hy-mt2')
+
+
+def test_unclosed_thinking_is_not_saved_as_korean_translation(monkeypatch):
+    streaming_client(monkeypatch, lambda *a: {'done': True, 'message': {'content': '<think>reasoning only'}})
+    with pytest.raises(RuntimeError, match='생각 과정'):
+        translation.translate('明日は晴れです。', 'hy-mt2')

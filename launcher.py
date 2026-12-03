@@ -16,7 +16,7 @@ def is_our_server():
     try:
         with urllib.request.urlopen(URL, timeout=1) as response:
             page = response.read(128_000).decode('utf-8')
-            return '초대형소녀 역식툴' in page or '말풍선 공방' in page
+            return any(name in page for name in ('만화 번역툴', '초대형소녀 역식툴', '말풍선 공방'))
     except (OSError, UnicodeError, urllib.error.URLError):
         return False
 
@@ -41,7 +41,7 @@ def main():
         if probe.connect_ex(('127.0.0.1', 8000)) == 0:
             raise RuntimeError('8000 포트를 다른 프로그램이 사용 중입니다. 해당 프로그램을 종료한 뒤 다시 실행하세요.')
     import uvicorn
-    print(f'초대형소녀 역식툴을 시작합니다: {URL}\n종료하려면 이 창에서 Ctrl+C를 누르세요.', flush=True)
+    print(f'만화 번역툴을 시작합니다: {URL}\n종료하려면 이 창에서 Ctrl+C를 누르세요.', flush=True)
     threading.Thread(target=open_when_ready, daemon=True).start()
     uvicorn.run('app:app', host='127.0.0.1', port=8000)
 

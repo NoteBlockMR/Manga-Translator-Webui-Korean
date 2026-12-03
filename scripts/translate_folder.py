@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from manga_translator import config, models, storage, translation, folder_workspace, voice_prompts
+from manga_translator import config, models, storage, translation, folder_workspace, voice_prompts, pipeline
 from manga_translator.geometry import reading_order
 from manga_translator.effects import is_excluded, is_effect
 from PIL import Image, ImageOps
@@ -120,7 +120,9 @@ def run(args, source, output, checkpoint, files):
         raise ValueError('설치된 Ollama 모델이 없습니다. --model에 설치된 모델명을 지정하세요.')
     glossary = args.glossary.read_text(encoding='utf-8') if args.glossary else ''
     analysis_key = fingerprint([args.size, args.confidence, not args.no_tiles, config.BUBBLE_REVISION,
-                                config.OCR_REVISION, config.TEXT_REVISION, not args.no_negative_text, args.separate_vertical_lines, 'split-fused-columns-v9'])
+                                config.OCR_REVISION, config.TEXT_REVISION, not args.no_negative_text, args.separate_vertical_lines,
+                                getattr(args, 'tile_size', 768), getattr(args, 'analysis_profile', 'original'),
+                                getattr(args, 'ocr_engine', 'manga_ocr'), 'ocr-lines-v11'])
     voice_prompts.instructions(args.personality_id, args.nsfw_id)
     translation_key = fingerprint([model, glossary, args.style, args.tone, args.context_note, not args.include_effects,
                                    args.personality_id, args.nsfw_id, voice_prompts.DATA, args.explain_effects, 'reader-colors-v2'])
@@ -160,25 +162,30 @@ def run(args, source, output, checkpoint, files):
                 candidates = models.detect(storage.original(state), args.confidence, args.size, not args.no_tiles,
                                            lambda message, percent: print(f'  {message}', flush=True),
                                            negative_text=not args.no_negative_text,
-                                           separate_vertical_lines=args.separate_vertical_lines)
+                                           separate_vertical_lines=args.separate_vertical_lines,
+                                           tile_size=getattr(args, 'tile_size', 768), analysis_profile=getattr(args, 'analysis_profile', 'original'))
                 state['regions'] = []
                 for candidate in candidates:
                     storage.add_region(state, **candidate)
                 state['regions'] = reading_order(state['regions'])
                 state['analysis_complete'] = True
+                state['analysis_options'] = {'separate_vertical_lines': args.separate_vertical_lines}
                 state['revision'] += 1
                 storage.save(state)
                 entry['detected'] = True
                 write_json(manifest_path, manifest)
+            storage.refresh_duplicate_flags(state)
             if not entry['analyzed']:
                 for number, region in enumerate(state['regions'], 1):
-                    if region.get('batch_ocr_done'):
+                    if region.get('batch_ocr_done') or region.get('duplicate_of'):
                         continue
-                    groups = storage.ocr_crop_groups(state, region)
-                    source_text = '\n'.join(''.join(models.ocr(crop) for crop in group) for group in groups)
-                    if source_text != region['source']:
-                        region['effect_note'] = ''
-                    region['source'] = source_text
+                    engine = getattr(args, 'ocr_engine', 'manga_ocr')
+                    groups = storage.ocr_crop_groups(state, region, engine)
+                    source_text = models.read_ocr_groups(groups, engine, getattr(args, 'analysis_profile', 'original'))
+                    if not source_text.strip():
+                        raise ValueError(f'OCR {number}: 원문을 읽지 못했습니다. 마스크를 확인하거나 다른 OCR 모델로 다시 시도하세요.')
+                    storage.set_source(region, source_text)
+                    region['ocr_engine'] = engine
                     region['batch_ocr_done'] = True
                     state['revision'] += 1
                     storage.save(state)
@@ -198,14 +205,14 @@ def run(args, source, output, checkpoint, files):
                     entry['translation_key'] = translation_key
                     write_json(manifest_path, manifest)
                 models.unload()
-                current = '\n'.join(r['source'] for r in state['regions'] if r['enabled'] and not is_excluded(state, r))
-                context = f'Story notes:\n{args.context_note}\nPrevious page:\n{previous_context[-3500:]}\nCurrent page:\n{current}'
                 for number, region in enumerate(state['regions'], 1):
-                    if not region['enabled'] or is_excluded(state, region) or not region['source'].strip() or region['translation'].strip():
+                    if not region['enabled'] or is_excluded(state, region) or not region['source'].strip() or (region['translation'].strip() and not storage.translation_is_stale(region)):
                         continue
-                    region['translation'] = translation.translate(region['source'], model, context, glossary, args.style, args.tone,
+                    context = pipeline.region_context(state, region, args.context_note, previous_context, args.separate_vertical_lines)
+                    text = translation.translate(region['source'], model, context, glossary, args.style, args.tone,
                         personality_id=region.get('personality_id') or args.personality_id,
                         nsfw_id=region.get('nsfw_id') or args.nsfw_id)
+                    storage.bind_translation(region, text)
                     state['revision'] += 1
                     storage.save(state)
                     print(f'  번역 {number}/{len(state["regions"])}: {region["translation"]}', flush=True)
@@ -231,7 +238,7 @@ def run(args, source, output, checkpoint, files):
                 entry['render_key'] = render_key
                 entry['output'] = str(Path(state['saved_output']).relative_to(output))
                 completed += 1
-                previous_context = '\n'.join(f"{r['source']} => {r['translation']}" for r in state['regions'] if r['enabled'] and not is_excluded(state, r))
+                previous_context = '\n'.join(f"{r['source']} => {r['translation']}" for r in state['regions'] if r['enabled'] and not is_excluded(state, r) and not storage.translation_is_stale(r))
                 for region in state['regions']:
                     if region['warning']:
                         warnings_list.append({'file': relative, 'region': region['id'], 'warning': region['warning']})
@@ -279,6 +286,9 @@ def main():
     parser.add_argument('--nsfw-id', default='', help='기본 NSFW 성향 ID, 예: nsfw_1')
     parser.add_argument('--explain-effects', action='store_true', help='원본 효과음은 유지하고 읽기 화면용 한국어 해설 생성')
     parser.add_argument('--inpaint-method', choices=['auto', 'background', 'telea', 'lama'], default=None, help='글자 지우기 방식 지정, lama는 최초 모델 다운로드')
+    parser.add_argument('--tile-size', type=int, choices=[512, 768, 1024, 1280], default=768, help='큰 이미지의 분석 조각 크기')
+    parser.add_argument('--analysis-profile', choices=['original', 'jpg_light', 'jpg_small'], default='original', help='분석용 JPG·축소 설정; 출력은 원본 크기 유지')
+    parser.add_argument('--ocr-engine', choices=['ppocr_v6_gpu', 'ppocr_v6', 'manga_ocr'], default='ppocr_v6_gpu', help='v6 GPU(ROCm), v6 CPU(ONNX), MangaOCR 중 선택')
     parser.add_argument('--include-effects', action='store_true', help='효과음도 번역에 포함')
     parser.add_argument('--force', action='store_true', help='기존 분석·번역 대신 처음부터 처리')
     args = parser.parse_args()

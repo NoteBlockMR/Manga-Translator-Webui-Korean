@@ -18,6 +18,8 @@ from . import folder_workspace
 from .effects import is_excluded, exclusion_reason, is_effect
 from .color_text import color_seed
 from .outlined_text import bright_seed
+from .ocr_layout import split_line, vertical_paragraph, horizontal_paragraph
+from .color_text import contrast_seed
 
 STATE_LOCK = threading.RLock()
 
@@ -79,7 +81,7 @@ def output_path(state):
     return path / 'translated.png'
 
 
-def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, detection_source='model', ink_mode='auto', text_bbox=None, text_direction='', text_color_hint=None, color_text_lines=None):
+def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, detection_source='model', ink_mode='auto', text_bbox=None, text_direction='', text_color_hint=None, color_text_lines=None, ink_override=None):
     image = original(state)
     x1, y1, x2, y2 = bbox
     crop = np.asarray(image)[y1:y2, x1:x2]
@@ -89,11 +91,11 @@ def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, 
               'margin': 3, 'expansion': 1, 'max_font': 42, 'font_id': '', 'warning': '', 'text_kind': 'auto',
               'personality_id': '', 'nsfw_id': '', 'text_fill': 'auto',
               'color_start': '#ff4d8d', 'color_end': '#7856ff', 'gradient_direction': 'down',
-              'writing_mode': 'auto', 'speaker': '', 'effect_note': '', 'text_bbox': text_bbox, 'text_direction': text_direction}
+              'writing_mode': state.get('default_writing_mode', 'auto'), 'speaker': '', 'effect_note': '', 'text_bbox': text_bbox, 'text_direction': text_direction}
     region.update(inpaint_method='auto', erase_only=False, ink_mode=ink_mode,
                   text_color_hint=text_color_hint, color_text_lines=color_text_lines)
     Image.fromarray(bubble).save(mask_path(state, region))
-    ink = automatic_ink(crop, bubble, region)
+    ink = automatic_ink(crop, bubble, region) if ink_override is None else ink_override.copy()
     ink = limit_text_ink(ink, region)
     region['ink_polarity'] = 'light_on_dark' if dark_background(crop, bubble, ink_mode) else 'dark_on_light'
     Image.fromarray(ink).save(mask_path(state, region, 'ink'))
@@ -124,7 +126,7 @@ def automatic_ink(crop, bubble, region):
         ink[safe_mask(bubble, region.get('margin', 3)) == 0] = 0
         return ink
     if region.get('text_color_hint'):
-        seed=color_seed(crop,region['text_color_hint'])
+        seed=color_seed(crop,region['text_color_hint'], soft=True)
         lines=region.get('color_text_lines') or []
         height=float(np.median([b-y for _,y,_,b in lines])) if lines else 16
         radius=max(2,min(12,round(height*.18)+region.get('expansion',1)))
@@ -268,11 +270,25 @@ def ocr_crop(state, region):
         crop = np.full_like(crop, 255)
         crop[seed] = 0
     elif region.get('text_color_hint'):
-        seed=(color_seed(crop,region['text_color_hint'])>0)&(ink>0)
+        seed=(color_seed(crop,region['text_color_hint'], soft=True)>0)&(ink>0)
         crop=np.full_like(crop,255);crop[seed]=0
     elif dark_background(crop, bubble, region.get('ink_mode', 'auto')):
         crop = 255-crop
-    crop[bubble == 0] = 255
+    from .geometry import safe_mask
+    allowed_ink = (ink > 0) & (safe_mask(bubble, region.get('margin', 3)) > 0)
+    if not region.get('text_color_hint') and region.get('detection_source') != 'outlined_text':
+            gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+            background = gray[bubble > 0]
+            if background.size and np.percentile(background, 80) >= 245:
+                # Preserve anti-aliased fine strokes on plain white balloons.
+                # Local-contrast binarization can erase the middle of 三.
+                crop[~allowed_ink] = 255
+            else:
+                seed = (contrast_seed(crop) > 0) & allowed_ink
+                crop = np.full_like(crop, 255)
+                crop[seed] = 0
+    else:
+        crop[~allowed_ink] = 255
     if region.get('text_bbox'):
         x,y,_,_=region['bbox'];tx,ty,tr,tb=region['text_bbox']
         allowed=np.zeros(crop.shape[:2],bool)
@@ -284,31 +300,21 @@ def ocr_crop(state, region):
                                       min(crop.shape[0], int(ys.max())+padding+1)))
 
 
-def ocr_crop_groups(state, region):
+def ocr_crop_groups(state, region, engine='manga_ocr'):
+    # V6 accepts variable-width line inputs; keep useful context instead of
+    # applying MangaOCR's square-input, six-character splits to both models.
+    line_aspect = 40 if engine in ('ppocr_v6', 'ppocr_v6_gpu') else 7
     if not region.get('color_text_lines'):
         crop=ocr_crop(state,region)
         if crop is None:
             return []
-        if region.get('text_direction') != 'vertical' or crop.height <= crop.width*7:
+        direction = region.get('text_direction') or ('vertical' if crop.height > crop.width*1.5 else 'horizontal')
+        if direction == 'vertical':
+            crops = vertical_paragraph(crop)
+        elif direction == 'horizontal':
+            crops = horizontal_paragraph(crop, line_aspect)
+        else:
             return [[crop]]
-        # A tall column is otherwise compressed into Manga OCR's square input.
-        # Cut only at blank rows, preserving every glyph and concatenating in
-        # top-to-bottom order without introducing dialogue boundaries.
-        gray = np.array(crop.convert('L'))
-        counts = np.sum(gray < 180, axis=1)
-        top, step, crops = 0, max(32, crop.width*6), []
-        while top < crop.height:
-            bottom = min(crop.height, top+step)
-            if bottom < crop.height:
-                gaps = np.where(counts[top+step//2:bottom] == 0)[0]
-                if len(gaps):
-                    bottom = top+step//2+int(gaps[-1])+1
-                else:
-                    following = np.where(counts[bottom:] == 0)[0]
-                    bottom = bottom+int(following[0])+1 if len(following) else crop.height
-            if np.any(counts[top:bottom]):
-                crops.append(crop.crop((0, top, crop.width, bottom)))
-            top = bottom
         return [crops] if crops else []
     original_pixels=np.array(original(state))
     groups=[]
@@ -316,7 +322,7 @@ def ocr_crop_groups(state, region):
         line_x, line_y, line_r, line_b = x, y, r, b
         x,y,r,b=max(0,x-3),max(0,y-3),min(original_pixels.shape[1],r+3),min(original_pixels.shape[0],b+3)
         pixels=original_pixels[y:b,x:r]
-        seed=color_seed(pixels,region['text_color_hint'])
+        seed=color_seed(pixels,region['text_color_hint'], soft=True)
         # Padding is for OCR whitespace, not another copy of adjacent glyphs.
         allowed = np.zeros(seed.shape, bool)
         allowed[max(0,line_y-y):min(b-y,line_b-y),max(0,line_x-x):min(r-x,line_r-x)] = True
@@ -324,15 +330,7 @@ def ocr_crop_groups(state, region):
         normalized=np.full_like(pixels,255);normalized[seed>0]=0
         # Very wide lines become unreadable when Manga OCR squashes them into
         # its square input. Split at low-ink columns before resizing.
-        width=normalized.shape[1];step=max(32,normalized.shape[0]*6);left=0;crops=[]
-        counts=np.sum(seed>0,axis=0)
-        while left<width:
-            right=min(width,left+step)
-            if right<width:
-                gaps=np.where(counts[left+step//2:right]==0)[0]
-                if len(gaps):right=left+step//2+int(gaps[-1])+1
-            if np.any(seed[:,left:right]):crops.append(Image.fromarray(normalized[:,left:right]))
-            left=right
+        crops = split_line(Image.fromarray(normalized), False, line_aspect)
         if crops:groups.append(crops)
     return groups
 
@@ -355,20 +353,118 @@ def prune_outputs(state):
             pass
 
 
+def translation_is_stale(region):
+    if not region.get('translation', '').strip():
+        return False
+    if 'translated_source' in region:
+        return region['translated_source'] != region.get('source', '')
+    return bool(region.get('translation_stale'))
+
+
+def output_current(state):
+    return (state.get('output_revision', -1) >= 0 and state['output_revision'] == state['revision'] and
+            not any(r['enabled'] and not is_excluded(state, r) and translation_needs_update(r)
+                    for r in state['regions']))
+
+
+def translation_needs_update(region):
+    return not region.get('erase_only', False) and (translation_is_stale(region) or
+           bool(region.get('merged_from') and not region.get('translation', '').strip()))
+
+
+def set_source(region, source):
+    if source != region.get('source', ''):
+        if region.get('translation', '').strip():
+            region.setdefault('translated_source', region.get('source', ''))
+            region['translation_stale'] = True
+        region['effect_note'] = ''
+    region['source'] = source
+    if 'translated_source' in region:
+        region['translation_stale'] = bool(region.get('translation', '').strip()) and region['translated_source'] != source
+
+
+def bind_translation(region, text, origin='ollama'):
+    region.update(translation=text, translated_source=region.get('source', ''),
+                  translation_stale=False, translation_origin=origin)
+
+
+def refresh_duplicate_flags(state, merge_partial=True):
+    """Exclude copies by physical ink, retaining every region and its edits."""
+    previous = {r['id']: r.get('duplicate_of') for r in state['regions']}
+    for region in state['regions']:
+        region.pop('duplicate_of', None)
+    eligible = []
+    for region in state['regions']:
+        if not region['enabled'] or region.get('manual') or region.get('ink_manual') or is_excluded(state, region):
+            continue
+        ink = mask(state, region, 'ink') > 0
+        area = int(np.count_nonzero(ink))
+        if area >= 8:
+            eligible.append((area, region, ink))
+    if merge_partial:
+        from .overlap import groups, combined
+        candidates = [(area, r, ink) for area, r, ink in eligible if not r.get('text_color_hint') and r.get('detection_source') != 'outlined_text']
+        additions = []
+        for indices in groups([item[1] for item in candidates], [item[2] for item in candidates]):
+            items = [candidates[index] for index in indices]
+            members = [{**r, 'bubble': mask(state, r)} for _, r, _ in items]
+            spec = combined(members, [ink for _, _, ink in items])
+            if np.count_nonzero(spec['ink_override']) > max(area for area, _, _ in items):
+                additions.append((spec, items))
+        if additions:
+            snapshot_edit(state, label='부분 중복 영역 통합 · 기존 영역 보관')
+            for spec, items in additions:
+                primary = max(items, key=lambda item: item[0])[1]
+                merged = add_region(state, **spec)
+                for field in ('max_font', 'font_id', 'text_fill', 'color_start', 'color_end', 'gradient_direction', 'writing_mode', 'inpaint_method', 'personality_id', 'nsfw_id', 'text_kind'):
+                    if field in primary:
+                        merged[field] = primary[field]
+                merged['merged_from'] = [region['id'] for _, region, _ in items]
+            state['regions'] = reading_order(state['regions'])
+            state['revision'] += 1
+            save(state)
+            refresh_duplicate_flags(state, merge_partial=False)
+            return
+    kept = []
+    for area, region, ink in sorted(eligible, key=lambda item: -item[0]):
+        x, y, r, b = region['bbox']
+        for _, other, other_ink in kept:
+            ax, ay, ar, ab = other['bbox']
+            ix, iy, ir, ib = max(x, ax), max(y, ay), min(r, ar), min(b, ab)
+            if ir <= ix or ib <= iy:
+                continue
+            shared = np.count_nonzero(ink[iy-y:ib-y, ix-x:ir-x] & other_ink[iy-ay:ib-ay, ix-ax:ir-ax])
+            if shared >= area*.95:
+                region['duplicate_of'] = other['id']
+                break
+        if not region.get('duplicate_of'):
+            kept.append((area, region, ink))
+    if previous != {r['id']: r.get('duplicate_of') for r in state['regions']}:
+        state['revision'] += 1
+        save(state)
+
+
 def needs_ai_render(state):
+    refresh_duplicate_flags(state)
     return any(region.get('inpaint_method', 'telea') == 'lama' and region['enabled'] and
                not is_excluded(state, region) and (region['translation'].strip() or region.get('erase_only', False))
                for region in state['regions'])
 
 
 def render(state, progress=lambda message: None, cancel_token=None):
+    refresh_duplicate_flags(state)
     original_pixels = np.array(original(state))
     output = original_pixels.copy()
     for region in state['regions']:
         if cancel_token:
             cancel_token.check()
         region['warning'] = ''
+        if region.get('merged_from') and not region['source'].strip() and not region.get('duplicate_of'):
+            region['warning'] = '겹친 영역을 통합하고 이전 영역을 보관했습니다. 원클릭 번역으로 OCR과 번역을 다시 실행하세요.'
         if not region['enabled'] or is_excluded(state, region) or (not region['translation'].strip() and not region.get('erase_only', False)):
+            continue
+        if translation_is_stale(region) and not region.get('erase_only', False):
+            region['warning'] = '원문이 변경되어 기존 번역을 표시하지 않습니다. 재번역하거나 한국어 번역문을 수정하세요.'
             continue
         ensure_ink_polarity(state, region)
         x1, y1, x2, y2 = region['bbox']
@@ -413,19 +509,24 @@ def render(state, progress=lambda message: None, cancel_token=None):
 def public(state):
     base = f"/files/{state['id']}"
     result = dict(state)
+    result['translation_pending'] = any(r['enabled'] and not is_excluded(state, r) and translation_needs_update(r) for r in state['regions'])
     result['undo_count'] = len(list((directory(state['id']) / 'undo').glob('*.zip')))
     result['original_url'] = f'{base}/original.png'
     rendered = output_path(state).relative_to(directory(state['id'])).as_posix()
     result['output_url'] = f"{base}/{rendered}?v={state['output_revision']}" if state['output_revision'] >= 0 else None
     result['regions'] = []
+    visible_number = 0
     for i, region in enumerate(state['regions']):
+        if not region.get('duplicate_of'):
+            visible_number += 1
         item = dict(region)
+        item['translation_stale'] = translation_is_stale(region)
         item['text_kind'] = region.get('text_kind', 'auto')
         item['is_effect'] = is_effect(region)
         item['exclusion_reason'] = exclusion_reason(state, region)
         item['translation_excluded'] = bool(item['exclusion_reason'])
         x1, y1, *_ = region['bbox']
-        item.update({'number': i + 1, 'polygons': polygons(mask(state, region), (x1, y1)),
+        item.update({'number': i+1 if region.get('duplicate_of') else visible_number, 'polygons': polygons(mask(state, region), (x1, y1)),
                      'ink_pixels': int(np.count_nonzero(mask(state, region, 'ink'))),
                      'crop_url': f"{base}/regions/{region['id']}_crop.png",
                      'bubble_url': f"{base}/regions/{region['id']}_bubble.png?v={state['revision']}",

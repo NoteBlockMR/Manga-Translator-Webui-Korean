@@ -38,7 +38,7 @@ def previous_context(state):
     if not earlier:
         return ''
     previous = max(earlier, key=page_order)
-    return '\n'.join(f"{r['source']} => {r['translation']}" for r in previous['regions'] if r['enabled'] and not is_excluded(previous, r))
+    return '\n'.join(f"{r['source']} => {r['translation']}" for r in previous['regions'] if r['enabled'] and not is_excluded(previous, r) and not storage.translation_is_stale(r))
 
 
 def folder_path(value):

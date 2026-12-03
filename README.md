@@ -1,7 +1,33 @@
-# 초대형소녀 역식툴 · Manga Translator WebUI
+# 만화 번역툴 · Manga Translator WebUI
 
 Windows와 AMD Radeon에서 실행하는 **일본어 → 한국어 로컬 만화 번역기**입니다.
-말풍선 픽셀 마스크를 감지하고, Manga OCR로 원문을 읽은 뒤 Ollama로 번역해 원본에 조판합니다.
+말풍선 픽셀 마스크를 감지하고, PP-OCRv6 또는 MangaOCR로 원문을 읽은 뒤 Ollama로 번역해 원본에 조판합니다.
+
+## 0.6.8 변경 사항
+
+**PP-OCRv6 medium GPU / ROCm**을 기본 OCR 선택으로 추가했습니다. [PaddlePaddle 공식 컬렉션](https://huggingface.co/collections/PaddlePaddle/pp-ocrv6)의 Transformers용 `PP-OCRv6_medium_rec_safetensors`를 사용합니다. CPU용 공식 ONNX 모델과 기존 MangaOCR도 선택할 수 있습니다. 말풍선·글자 위치 감지는 기존 만화 전용 모델을 유지합니다.
+
+기존 사용자는 서버를 종료한 뒤 **`setup-ocr.bat`**을 한 번 실행하고 **`start.bat`**으로 다시 시작하세요. 배치파일은 영어·ASCII·CRLF입니다. 화면에서 Ctrl+F5를 누르고 **정밀 분석 · 번역 옵션 → 일본어 OCR 모델**에서 GPU / CPU / MangaOCR를 고릅니다. 기존 원문은 모델만 바꾼다고 덮어쓰지 않습니다. **OCR 다시 읽기** 또는 **말풍선 분석 + OCR**을 실행해야 새 모델이 적용됩니다.
+
+GPU OCR은 `.venv-ocr`의 Transformers 5.x에서 별도 프로세스로 실행하며, 기존 `.venv`의 ROCm 10.1 PyTorch를 공유해 읽습니다. 주 앱의 Transformers 4.x·PyTorch·GPU 드라이버를 교체하지 않습니다. GPU가 없거나 준비되지 않은 경우 오류를 알리며, 사용자가 CPU 옵션을 선택할 수 있습니다. 이 PC의 RX 9060 XT에서 `cuda:0`·ROCm PyTorch로 실제 v6 추론을 확인했습니다. ROCm에서도 PyTorch 장치 이름은 `cuda:0`입니다. Windows ROCm의 BatchNorm 커널 컴파일 오류는 평가 모드의 Conv·BatchNorm을 동일한 계산으로 병합해 피하며, 계산 일치 회귀 검사도 포함합니다. OCR 모델은 Ollama 번역 전에 종료해 GPU 메모리를 반환합니다.
+
+- 화면 이름은 **만화 번역툴**입니다. 번역 옵션 상단의 **가로 / 세로 / 자동** 버튼으로 현재 페이지 전체 또는 선택 영역의 출력 방향을 바꿀 수 있습니다. OCR·번역을 다시 요청하지 않고 재조판하며 Ctrl+Z로 되돌립니다. 새 영역의 기본 방향도 함께 저장합니다.
+- 현재 목록의 번역 결과를 **다른 폴더에 저장 / 다른 ZIP으로 저장**할 수 있습니다. Windows 선택 창으로 경로를 고르고, 원본 하위 폴더 구조와 숫자 순서를 유지합니다. 폴더의 기존 파일은 새 이름으로 보존하고 ZIP 교체는 저장 창의 확인을 따릅니다. 미완료·오래된 번역은 건너뛰고 요약을 저장합니다.
+- 같은 물리적 글자 픽셀이 겹치는 자동 영역만 중복에서 제외합니다. 부분 겹침의 고유한 앞·뒤 글자는 합친 영역에 유지하며, 기존 영역과 편집 내용은 보관합니다. 다른 위치에 실제로 반복되는 문장은 유지합니다. 원문을 수정하면 이전 번역이 그대로 출력되지 않으며 재번역하거나 **현재 번역이 맞음 · 그대로 사용**으로 확인할 수 있습니다.
+- 긴 가로 본문은 줄을 빠뜨리지 않고 순서대로 OCR합니다. MangaOCR의 정사각 입력과 v6의 가변 폭 입력을 구분해 조각 크기를 정합니다. 세로 문단과 L자 문단은 열 순서대로 읽고, 좁은 열 간격도 분리해 두 열을 한 글자 줄로 오인하지 않게 합니다. OCR 결과가 비면 기존 원문·번역을 유지하고 오류를 알립니다. v6에는 글자 모양을 회전하지 않고 한 줄로 재배치합니다. 얇은 획·탁점·반투명 배경의 검은 글자를 보완합니다.
+- 큰 이미지 분석 조각은 기본 **768px**이며 **512 / 768 / 1024 / 1280px**를 고를 수 있습니다. 분석 복사본을 **JPG 95·85% / JPG 90·70%**로 최적화하는 옵션도 있습니다. 원본과 출력 해상도는 유지합니다. 작은 글자는 축소로 정확도가 낮아질 수 있어 원본 품질이 기본입니다.
+- 번역 대상과 참고 문맥을 구분하고, 독립 세로열에는 이웃 대사를 섞지 않습니다. 완료 표시가 없는 Ollama 응답은 저장하지 않습니다. 감지 호출의 폐기 예정 `half=False`를 `quantize=32`로 바꿔 기존 FP32 계산을 유지하고 경고 원인을 제거했습니다.
+
+재현 검사는 직접 만든 비민감 일본어 이미지로 실행하며 `results/`에만 결과를 씁니다. 긴 가로 본문 228자·L자 세로 문단 29자·좁게 배치한 세로 두 열 19자는 v6 GPU에서 정답과 일치하고, Ollama 번역·원본 해상도 출력·폴더/ZIP 저장까지 확인했습니다. 긴 본문과 L자 문단은 CPU에서도 확인했습니다. 검정/반전 문단·독립 열 4가지의 GPU 감지→OCR→번역→출력과 기존 중복 영역·원문 수정 검사를 통과했습니다. Python 회귀 테스트 138개와 Node UI 로직 테스트 11개도 통과했습니다. JPG 세 설정의 L자 감지에서는 누락·중복 글자 픽셀이 0개였고 기존 편집과 원본 해시를 유지했습니다. 이 검사는 해당 표본의 결과이며 모든 만화에서의 정확도를 보장하지 않습니다.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 scripts/audit_ocr.py --engine ppocr_v6_gpu --translate
+.\.venv\Scripts\python.exe -X utf8 scripts/audit_overlap.py --engine ppocr_v6_gpu
+.\.venv\Scripts\python.exe -X utf8 scripts/audit_partial_overlap.py
+.\.venv\Scripts\python.exe -X utf8 scripts/audit_translation.py
+```
+
+폴더 CLI에서도 `--ocr-engine ppocr_v6_gpu`, `ppocr_v6` 또는 `manga_ocr`로 선택합니다. `--tile-size`와 `--analysis-profile`도 지원하며 한 페이지의 모든 처리를 마친 뒤 다음 페이지를 처리합니다. GPU 환경을 준비하지 않으려면 CPU 모델을 선택하세요.
 
 ## 0.6.6 검수에 따른 수정
 

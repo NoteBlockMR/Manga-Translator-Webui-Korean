@@ -26,9 +26,9 @@ from manga_translator import config, models, storage, translation, library, pipe
 from manga_translator.geometry import reading_order, refine_bubble, safe_mask
 from manga_translator.cancellation import CancelToken, JobCancelled
 from manga_translator.effects import is_excluded, is_effect
-from manga_translator import voice_prompts, comic_archives
+from manga_translator import voice_prompts, comic_archives, exporting
 
-app = FastAPI(title='초대형소녀 역식툴', version='0.6.6')
+app = FastAPI(title='만화 번역툴', version='0.6.8')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -79,14 +79,15 @@ def reader():
 def reader_page(session_id: str):
     with storage.STATE_LOCK:
         state = storage.load(session_id)
-        current = state['output_revision'] >= 0 and state['output_revision'] == state['revision']
+        current = storage.output_current(state)
         base = f'/files/{state["id"]}'
         rendered = storage.output_path(state).relative_to(storage.directory(state['id'])).as_posix()
         return {'id': state['id'], 'filename': state['filename'], 'width': state['width'], 'height': state['height'],
                 'original_url': base+'/original.png', 'output_url': f'{base}/{rendered}' if current else None,
                 'output_current': current, 'regions': [{key: region.get(key, '') for key in
-                    ('id', 'bbox', 'source', 'translation', 'enabled', 'speaker', 'effect_note', 'erase_only')} | {
-                        'translation_excluded': is_excluded(state, region), 'is_effect': is_effect(region)} for region in state['regions']]}
+                    ('id', 'bbox', 'source', 'translation', 'enabled', 'speaker', 'effect_note', 'erase_only', 'duplicate_of')} | {
+                        'translation_excluded': is_excluded(state, region), 'is_effect': is_effect(region),
+                        'translation_stale': storage.translation_is_stale(region)} for region in state['regions']]}
 
 
 @app.get('/api/status')
@@ -113,7 +114,7 @@ def sessions():
                         collection_name=state.get('collection_name', ''),
                         archive_order=state.get('archive_order', 0),
                         source_relative_path=state.get('source_relative_path', state['filename']),
-                        output_current=state['output_revision'] >= 0 and state['output_revision'] == state['revision'])
+                        output_current=storage.output_current(state))
             results.append(item)
         except (ValueError, KeyError):
             continue
@@ -263,6 +264,7 @@ def session(session_id: str):
 
 
 class RegionEdit(BaseModel):
+    confirm_translation: bool = False
     source: str | None = Field(default=None, max_length=20000)
     translation: str | None = Field(default=None, max_length=40000)
     enabled: bool | None = None
@@ -292,6 +294,7 @@ def edit_region(session_id: str, region_id: str, edit: RegionEdit, render: bool 
         state = storage.load(session_id)
         region = region_by_id(state, region_id)
         changes = edit.model_dump(exclude_none=True)
+        confirm_translation = changes.pop('confirm_translation', False)
         for kind in ('personality', 'nsfw'):
             if kind + '_id' in changes:
                 try:
@@ -309,7 +312,7 @@ def edit_region(session_id: str, region_id: str, edit: RegionEdit, render: bool 
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
         font_changed = page_font is not None and state.get('font_id', '') != page_font
-        if not font_changed and not any(region.get(key) != value for key, value in changes.items()):
+        if not font_changed and not confirm_translation and not any(region.get(key) != value for key, value in changes.items()):
             if render and state['output_revision'] != state['revision']:
                 render_without_ai(state)
             return storage.public(state)
@@ -317,14 +320,19 @@ def edit_region(session_id: str, region_id: str, edit: RegionEdit, render: bool 
         image_fields = {'source', 'translation', 'enabled', 'margin', 'expansion', 'max_font', 'font_id',
                         'text_kind', 'text_fill', 'color_start', 'color_end', 'gradient_direction',
                         'writing_mode', 'inpaint_method', 'erase_only', 'ink_mode'}
-        image_changed = font_changed or any(key in image_fields and region.get(key, 'auto' if key == 'ink_mode' else None) != value for key, value in changes.items())
+        image_changed = font_changed or confirm_translation or any(key in image_fields and region.get(key, 'auto' if key == 'ink_mode' else None) != value for key, value in changes.items())
         output_was_current = state['output_revision'] == state['revision']
         mask_settings_changed = any(key in changes and region.get(key, 'auto' if key == 'ink_mode' else None) != changes[key] for key in ('margin', 'expansion', 'ink_mode'))
         if page_font is not None:
             state['font_id'] = page_font
         if 'source' in changes and changes['source'] != region['source'] and changes.get('effect_note', region.get('effect_note', '')) == region.get('effect_note', ''):
             changes['effect_note'] = ''
+        if 'source' in changes:
+            storage.set_source(region, changes['source'])
+        translation_changed = 'translation' in changes and changes['translation'] != region['translation']
         region.update(changes)
+        if translation_changed or confirm_translation:
+            storage.bind_translation(region, region['translation'], 'manual')
         if mask_settings_changed:
             storage.refresh_ink(state, region)
         state['revision'] += 1
@@ -352,6 +360,7 @@ def delete_region(session_id: str, region_id: str):
 
 class Rectangle(BaseModel):
     bbox: tuple[int, int, int, int]
+    writing_mode: Literal['auto', 'horizontal', 'vertical', 'vertical_rl'] | None = None
 
 
 @app.post('/api/sessions/{session_id}/regions')
@@ -370,6 +379,8 @@ def manual_region(session_id: str, rect: Rectangle):
         bubble, refined = refine_bubble(crop, initial)
         storage.snapshot_edit(state, label='말풍선 추가')
         region = storage.add_region(state, [x1, y1, x2, y2], bubble, manual=True, refined=refined)
+        if rect.writing_mode is not None:
+            region['writing_mode'] = rect.writing_mode
         state['regions'] = reading_order(state['regions'])
         state['revision'] += 1
         storage.save(state)
@@ -474,6 +485,32 @@ def apply_text_style(session_id: str, edit: ApplyTextStyle):
         return storage.public(state)
 
 
+class LayoutEdit(BaseModel):
+    writing_mode: Literal['auto', 'horizontal', 'vertical', 'vertical_rl']
+    region_ids: list[str] | None = None
+
+
+@app.post('/api/sessions/{session_id}/layout')
+def apply_layout(session_id: str, edit: LayoutEdit):
+    with storage.STATE_LOCK:
+        assert_idle(session_id)
+        state = storage.load(session_id)
+        if edit.region_ids is not None:
+            for region_id in edit.region_ids:
+                region_by_id(state, region_id)
+        targets = [r for r in state['regions'] if edit.region_ids is None or r['id'] in edit.region_ids]
+        if state.get('default_writing_mode', 'auto') != edit.writing_mode or any(r.get('writing_mode', 'auto') != edit.writing_mode for r in targets):
+            storage.snapshot_edit(state, label='가로·세로 출력 방향 변경')
+            for region in targets:
+                region['writing_mode'] = edit.writing_mode
+            state['default_writing_mode'] = edit.writing_mode
+            state['revision'] += 1
+            storage.save(state)
+        if state['output_revision'] != state['revision']:
+            render_without_ai(state)
+        return storage.public(state)
+
+
 class JobRequest(BaseModel):
     action: str
     confidence: float = Field(default=.3, ge=.1, le=.95)
@@ -494,6 +531,10 @@ class JobRequest(BaseModel):
     nsfw_id: str = Field(default='', max_length=64)
     explain_effects: bool = False
     default_text_style: TextStyle | None = None
+    default_writing_mode: Literal['auto', 'horizontal', 'vertical', 'vertical_rl'] | None = None
+    tile_size: Literal[512, 768, 1024, 1280] = 768
+    analysis_profile: Literal['original', 'jpg_light', 'jpg_small'] = 'original'
+    ocr_engine: Literal['ppocr_v6_gpu', 'ppocr_v6', 'manga_ocr'] = 'ppocr_v6_gpu'
 
 
 def run_job(job_id, request):
@@ -571,7 +612,7 @@ def run_batch(job_id, request):
                 previous_context = ''
             previous_group = group
             finished = pipeline.process_page(session_id, request, progress, previous_context, token)
-            previous_context = '\n'.join(f"{r['source']} => {r['translation']}" for r in finished['regions'] if r['enabled'] and not is_excluded(finished, r))
+            previous_context = '\n'.join(f"{r['source']} => {r['translation']}" for r in finished['regions'] if r['enabled'] and not is_excluded(finished, r) and not storage.translation_is_stale(r))
             with job_lock:
                 job['completed'] += 1
         except JobCancelled:
@@ -615,6 +656,45 @@ class PageList(BaseModel):
     session_ids: list[str] = Field(min_length=1, max_length=5000)
 
 
+class ExportPicker(BaseModel):
+    kind: Literal['folder', 'zip']
+    initial_path: str = Field(default='', max_length=4096)
+
+
+class ExportPages(PageList):
+    kind: Literal['folder', 'zip']
+    path: str = Field(min_length=1, max_length=4096)
+    overwrite: bool = False
+
+
+@app.post('/api/batch/export/pick')
+def pick_export(request: ExportPicker):
+    if not folder_picker_lock.acquire(blocking=False):
+        raise HTTPException(409, '다른 경로 선택 창이 이미 열려 있습니다.')
+    try:
+        initial = request.initial_path.strip() or str(config.ROOT)
+        result = subprocess.run([sys.executable, str(config.ROOT/'scripts/select_export.py'), request.kind, initial],
+            capture_output=True, text=True, encoding='utf-8', check=True,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+        return json.loads(result.stdout)
+    except Exception as exc:
+        raise HTTPException(503, '저장 위치 선택 창을 열 수 없습니다. Python Tcl/Tk 설치 상태를 확인하세요.') from exc
+    finally:
+        folder_picker_lock.release()
+
+
+@app.post('/api/batch/export')
+def export_to_path(request: ExportPages):
+    with storage.STATE_LOCK:
+        states = [storage.load(sid) for sid in dict.fromkeys(request.session_ids)]
+        for state in states:
+            assert_idle(state['id'])
+        try:
+            return exporting.export_pages(states, request.path, request.kind, request.overwrite)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+
 @app.post('/api/batch/download')
 def download_batch(request: PageList):
     with storage.STATE_LOCK:
@@ -627,7 +707,7 @@ def download_batch(request: PageList):
             from pathlib import PurePosixPath
             for state in states:
                 assert_idle(state['id'])
-                if state['output_revision'] < 0 or state['output_revision'] != state['revision']:
+                if not storage.output_current(state):
                     skipped.append({'file': state.get('source_relative_path', state['filename']),
                                     'reason': '번역 결과가 없거나 수정 후 갱신되지 않았습니다.'})
                     continue
@@ -652,7 +732,7 @@ def build_cbz(request: PageList):
         states = sorted((storage.load(sid) for sid in dict.fromkeys(request.session_ids)), key=library.page_order)
         for state in states:
             assert_idle(state['id'])
-            if state['output_revision'] < 0 or state['output_revision'] != state['revision']:
+            if not storage.output_current(state):
                 raise HTTPException(409, 'CBZ는 선택한 모든 페이지의 최신 번역본이 필요합니다. 먼저 전체 번역 또는 미리보기를 갱신하세요.')
         descriptor, name = tempfile.mkstemp(suffix='.cbz')
         os.close(descriptor)
@@ -749,7 +829,7 @@ def file(session_id: str, filename: str):
 @app.get('/api/sessions/{session_id}/download')
 def download(session_id: str):
     state = storage.load(session_id)
-    if state['output_revision'] != state['revision']:
+    if not storage.output_current(state):
         raise HTTPException(409, '미리보기를 갱신한 뒤 저장해 주세요.')
     return FileResponse(storage.output_path(state), media_type='image/png',
                         filename=f"{state['filename'].rsplit('.', 1)[0]}_ko.png")

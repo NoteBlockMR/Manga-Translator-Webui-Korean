@@ -6,7 +6,7 @@ const path=require('node:path');
 function harness(saved={}){
   const memory=new Map(Object.entries(saved)),elements=new Map();
   const element=id=>{
-    if(!elements.has(id))elements.set(id,{value:'',checked:false,style:{},classList:{toggle(){},add(){},remove(){}},getContext(){return {};},addEventListener(){},querySelectorAll(){return [];}});
+    if(!elements.has(id))elements.set(id,{value:'',checked:false,style:{},classList:{toggle(){},add(){},remove(){}},getContext(){return {};},addEventListener(){},setAttribute(){},querySelectorAll(){return [];}});
     return elements.get(id);
   };
   const context=vm.createContext({console,Intl,setTimeout,clearTimeout,FormData:class{append(){}},
@@ -84,4 +84,61 @@ test('an older running server is identified and the notice clears after restart'
   assert.match(h.element('serverVersionNotice').textContent,/start.bat/);
   await h.run('serverVersion=APP_VERSION;refreshStatus()');
   assert.equal(h.element('serverVersionNotice').hidden,true);
+});
+
+test('reader never speaks stale translations or duplicate-region notes',()=>{
+  const script=fs.readFileSync(path.join(__dirname,'../static/reader.js'),'utf8');
+  const context=vm.createContext({});
+  vm.runInContext(script.slice(script.indexOf('function spokenText('),script.indexOf('function say(')),context);
+  assert.equal(vm.runInContext(`spokenText({translation:'현재 번역'})`,context),'현재 번역');
+  assert.equal(vm.runInContext(`spokenText({translation:'오래된 번역',translation_stale:true})`,context),'');
+  assert.equal(vm.runInContext(`spokenText({translation:'중복',duplicate_of:'other',is_effect:true,effect_note:'중복 효과음 해설',translation_excluded:true})`,context),'');
+});
+
+test('layout buttons apply page or selected scope and persist the new default',async()=>{
+  const h=harness();
+  h.run(`state={id:'page',revision:1,output_revision:1,regions:[{id:'r1',writing_mode:'auto'},{id:'r2',writing_mode:'auto'}]};selectedId='r2';
+    let layoutRequests=[];api=async(url,opts)=>{if(url==='/api/sessions')return [{id:'page',filename:'page.png'}];layoutRequests.push(opts.body);return state;};`);
+  h.element('layoutScope').value='selected';
+  await h.run(`applyLayout('horizontal')`);
+  assert.deepEqual(JSON.parse(h.run('JSON.stringify(layoutRequests[0].region_ids)')),['r2']);
+  assert.equal(h.memory.get('manga.writingMode'),'horizontal');
+  h.element('layoutScope').value='page';
+  await h.run(`applyLayout('vertical')`);
+  assert.equal(h.run('layoutRequests[1].region_ids'),null);
+  assert.equal(h.run('layoutRequests[1].writing_mode'),'vertical');
+});
+
+test('excluded duplicates are archived instead of appearing in active counts and hit targets',()=>{
+  const h=harness();
+  h.run(`zoom=1;state={regions:[{id:'old',duplicate_of:'new',number:9,bbox:[0,0,100,100],polygons:[[[0,0],[100,0],[100,100],[0,100]]],enabled:true},{id:'new',number:1,bbox:[0,0,100,100],polygons:[[[0,0],[100,0],[100,100],[0,100]]],enabled:true}]};renderRegionList();`);
+  assert.equal(h.element('regionCount').textContent,1);
+  assert.match(h.element('regionList').innerHTML,/보관된 중복 영역 1개/);
+  assert.equal(h.run('hitRegion([50,50]).id'),'new');
+});
+
+test('save-as exports only the visible list and cancelling does not write',async()=>{
+  const h=harness();
+  h.run(`pageItems=[{id:'visible'}];let cancelled=true,exportRequests=[];
+    api=async(url,opts)=>{if(url==='/api/batch/export/pick')return {path:cancelled?null:'chosen.zip',overwrite:false};exportRequests.push(opts.body);return {path:'chosen.zip',saved:1,skipped:[]};};`);
+  await h.run(`exportToPath('zip')`);
+  assert.equal(h.run('exportRequests.length'),0);
+  await h.run(`cancelled=false;exportToPath('zip')`);
+  assert.deepEqual(JSON.parse(h.run('JSON.stringify(exportRequests[0].session_ids)')),['visible']);
+  assert.equal(h.run('exportRequests[0].kind'),'zip');
+});
+
+
+test('single and batch jobs pass the selected OCR engine',async()=>{
+  const h=harness();
+  h.run(`state={id:'page',regions:[]};pageItems=[{id:'page'},{id:'next'}];
+    $('ocrEngine').value='ppocr_v6';$('quickColorMode').value='auto';
+    let bodies=[];api=async(url,options)=>{bodies.push(options.body);return {id:'job'};};
+    pollJob=async()=>{setBusy(false);};`);
+  await h.run("startJob('ocr')");
+  await h.run('startBatch()');
+  assert.deepEqual(JSON.parse(h.run('JSON.stringify(bodies.map(b=>b.ocr_engine))')),['ppocr_v6','ppocr_v6']);
+  h.element('ocrEngine').value='manga_ocr';
+  await h.run("startJob('analyze')");
+  assert.equal(h.run('bodies.at(-1).ocr_engine'),'manga_ocr');
 });

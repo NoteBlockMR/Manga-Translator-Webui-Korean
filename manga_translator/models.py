@@ -16,10 +16,14 @@ from .color_text import detect_color_text, combine_color_regions
 from .outlined_text import detect_outlined_vertical
 from .dark_text import detect_dark_text
 from .enclosed_text import recover_enclosed_anchors
+from .overlap import merge_detections
+from .image_analysis import optimized_copy, analysis_windows
 
 MODEL_LOCK = threading.RLock()
 _detector = None
 _ocr = None
+_ppocr = None
+_ppocr_gpu = None
 _text_detector = None
 
 
@@ -39,29 +43,26 @@ def detector():
     return _detector
 
 
-def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args: None, negative_text=True, separate_vertical_lines=False):
+def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args: None, negative_text=True, separate_vertical_lines=False, tile_size=768, analysis_profile='original'):
     global _text_detector
     with MODEL_LOCK:
         inpainting.unload()
         model = detector()
         rgb = np.asarray(image)
         width, height = image.size
-        windows = [(0, 0, width, height)]
-        if detailed and max(width, height) > 1800:
-            tile, step = 1280, 1024
-            xs = sorted(set(list(range(0, max(1, width - tile + 1), step)) + [max(0, width - tile)]))
-            ys = sorted(set(list(range(0, max(1, height - tile + 1), step)) + [max(0, height - tile)]))
-            windows += [(x, y, min(width, x + tile), min(height, y + tile)) for y in ys for x in xs]
+        windows = analysis_windows(width, height, tile_size, detailed)
         candidates = []
         for index, (ox, oy, ex, ey) in enumerate(windows):
             progress(f'말풍선 픽셀 마스크 분석 {index + 1}/{len(windows)}', .08 + .32 * index / len(windows))
-            results = model.predict(image.crop((ox, oy, ex, ey)), conf=confidence, imgsz=size,
-                                    device=device(), retina_masks=True, verbose=False, half=False)
+            prepared = optimized_copy(image.crop((ox, oy, ex, ey)), analysis_profile)
+            sx, sy = (ex-ox)/prepared.width, (ey-oy)/prepared.height
+            results = model.predict(prepared, conf=confidence, imgsz=size,
+                                    device=device(), retina_masks=True, verbose=False, quantize=32)
             result = results[0]
             if result.masks is None:
                 continue
             for polygon, box in zip(result.masks.xy, result.boxes):
-                coords = polygon + np.array([ox, oy])
+                coords = polygon * np.array([sx, sy]) + np.array([ox, oy])
                 if len(coords) < 3:
                     continue
                 # Reject partial bubbles cut by an internal tile edge.
@@ -99,9 +100,12 @@ def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args
         lines=[]
         for index,(ox,oy,ex,ey) in enumerate(windows):
             progress(f'실제 글자 영역 교차 확인 {index+1}/{len(windows)}', .36+.04*index/len(windows))
-            result=_text_detector.predict(image.crop((ox,oy,ex,ey)),conf=min(.25,confidence),imgsz=size,device=device(),verbose=False)[0]
+            prepared = optimized_copy(image.crop((ox, oy, ex, ey)), analysis_profile)
+            sx, sy = (ex-ox)/prepared.width, (ey-oy)/prepared.height
+            result=_text_detector.predict(prepared,conf=min(.25,confidence),imgsz=size,device=device(),verbose=False)[0]
             for box in result.boxes:
                 x,y,r,b=box.xyxy[0].tolist()
+                x,y,r,b = x*sx,y*sy,r*sx,b*sy
                 coords=[max(0,int(x)+ox),max(0,int(y)+oy),min(width,int(np.ceil(r))+ox),min(height,int(np.ceil(b))+oy)]
                 if coords[2]-coords[0]<3 or coords[3]-coords[1]<5:continue
                 if index and ((ox>0 and x<3) or (oy>0 and y<3) or (ex<width and r>ex-ox-3) or (ey<height and b>ey-oy-3)):continue
@@ -114,7 +118,7 @@ def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args
             outlined = detect_outlined_vertical(rgb, lines)
             regions = combine_color_regions(regions, outlined)
         regions = combine_color_regions(regions, detect_dark_text(rgb))
-        return deduplicate_regions(combine_color_regions(regions,detect_color_text(rgb)))
+        return deduplicate_regions(merge_detections(combine_color_regions(regions,detect_color_text(rgb)), rgb))
 
 
 def _box_overlap(a,b):
@@ -135,10 +139,29 @@ def _mask_iou(a, b):
     return intersection / max(1, np.count_nonzero(a['bubble']) + np.count_nonzero(b['bubble']) - intersection)
 
 
-def ocr(image):
-    global _ocr
+def ocr(image, engine='manga_ocr', cancel_token=None):
+    global _ocr, _ppocr, _ppocr_gpu
+    if engine not in ('manga_ocr', 'ppocr_v6', 'ppocr_v6_gpu'):
+        raise ValueError('지원하지 않는 OCR 모델입니다.')
     with MODEL_LOCK:
         inpainting.unload()
+        if engine == 'ppocr_v6_gpu':
+            from .ppocr_gpu import Recognizer
+            if _ppocr_gpu is None:
+                _ppocr_gpu = Recognizer()
+            try:
+                text = _ppocr_gpu(image, cancel_token)
+            except BaseException:
+                _ppocr_gpu.close()
+                _ppocr_gpu = None
+                raise
+            return normalize_japanese_ocr(re.sub(r'\s+', '', text).replace('…', '...'))
+        if engine == 'ppocr_v6':
+            from .ppocr_v6 import Recognizer
+            if _ppocr is None:
+                _ppocr = Recognizer()
+            text = _ppocr(image)
+            return normalize_japanese_ocr(re.sub(r'\s+', '', text).replace('…', '...'))
         import torch
         if _ocr is None:
             from huggingface_hub import hf_hub_download
@@ -158,12 +181,34 @@ def ocr(image):
         return normalize_japanese_ocr(re.sub(r'\s+', '', text).replace('…', '...'))
 
 
+def read_ocr_groups(groups, engine='manga_ocr', analysis_profile='original', cancel_token=None):
+    if engine not in ('manga_ocr', 'ppocr_v6', 'ppocr_v6_gpu'):
+        raise ValueError('지원하지 않는 OCR 모델입니다.')
+    rows = []
+    for group in groups:
+        parts = []
+        for crop in group:
+            if cancel_token:
+                cancel_token.check()
+            prepared = optimized_copy(crop, analysis_profile)
+            if engine == 'ppocr_v6_gpu':
+                parts.append(ocr(prepared, engine=engine, cancel_token=cancel_token))
+            else:
+                parts.append(ocr(prepared) if engine == 'manga_ocr' else ocr(prepared, engine=engine))
+        rows.append(''.join(parts))
+    return '\n'.join(rows)
+
+
 def unload():
     """Release image models before Ollama loads a larger translation model."""
-    global _detector, _ocr, _text_detector
+    global _detector, _ocr, _text_detector, _ppocr, _ppocr_gpu
     with MODEL_LOCK:
         inpainting.unload()
         _detector = _ocr = _text_detector = None
+        _ppocr = None
+        if _ppocr_gpu is not None:
+            _ppocr_gpu.close()
+            _ppocr_gpu = None
         gc.collect()
         import torch
         if torch.cuda.is_available():

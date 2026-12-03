@@ -4,6 +4,27 @@ import numpy as np
 from .text_evidence import aligned_glyphs
 
 
+def neutral_dark_seed(rgb, soft=False):
+    pixels = rgb.astype(np.float32)
+    background = cv2.GaussianBlur(pixels, (31, 31), 0)
+    contrast = np.mean(background-pixels, axis=2)
+    ratios = pixels/np.maximum(background, 1)
+    # Translucent black darkens all background channels by a similar ratio.
+    # Saturated pink/red fills change channel ratios and stay in their own path.
+    neutral = np.max(ratios, axis=2)-np.min(ratios, axis=2) <= (.3 if soft else .22)
+    gray = np.mean(pixels, axis=2)
+    minimum = cv2.erode(gray, np.ones((11, 11), np.uint8))
+    core = gray <= minimum+(np.mean(background, axis=2)-minimum)*(.9 if soft else .6)
+    return ((contrast >= (8 if soft else 12)) & neutral & core).astype(np.uint8)*255
+
+
+def contrast_seed(rgb):
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    background = cv2.GaussianBlur(gray, (31, 31), 0)
+    minimum = cv2.erode(gray, np.ones((11, 11), np.uint8))
+    return ((background-gray >= 8) & (gray <= minimum+(background-minimum)*.9)).astype(np.uint8)*255
+
+
 def distinct_ink(first, second):
     """Spatial overlap alone cannot identify duplicate glyphs of different inks."""
     a = first.get('text_color_hint')
@@ -15,11 +36,11 @@ def distinct_ink(first, second):
     return a is not None and b is not None and np.max(np.abs(np.array(a, dtype=float)-np.array(b, dtype=float))) > 80
 
 
-def color_seed(rgb, hint):
+def color_seed(rgb, hint, soft=False):
     hsv=cv2.cvtColor(rgb,cv2.COLOR_RGB2HSV)
     hint_hsv=cv2.cvtColor(np.array([[hint]],np.uint8),cv2.COLOR_RGB2HSV)[0,0]
-    if hint_hsv[1]<50 and hint_hsv[2]<128:
-        return ((hsv[:,:,1]<90)&(hsv[:,:,2]<100)).astype(np.uint8)*255
+    if hint_hsv[1]<50 and hint_hsv[2]<200:
+        return neutral_dark_seed(rgb, soft)
     hue=int(hint_hsv[0])
     distance=np.abs(hsv[:,:,0].astype(np.int16)-hue)
     distance=np.minimum(distance,180-distance)

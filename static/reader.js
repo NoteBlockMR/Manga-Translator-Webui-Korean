@@ -31,7 +31,7 @@ function updateSpeakers(data){
   $('voiceSpeaker').value=names.includes(previous)?previous:'';
   loadVoice();
 }
-function spokenText(region){if(region.erase_only)return '';const note=region.is_effect?region.effect_note:'';return region.translation_excluded?note:(region.translation||note);}
+function spokenText(region){if(region.erase_only||region.translation_stale||region.duplicate_of)return '';const note=region.is_effect?region.effect_note:'';return region.translation_excluded?note:(region.translation||note);}
 function say(regions){
   stopSpeech();
   if(!synth){status('이 브라우저에서는 음성 합성을 사용할 수 없습니다.');return;}

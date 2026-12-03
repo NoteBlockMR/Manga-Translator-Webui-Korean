@@ -87,6 +87,8 @@ def test_new_analysis_inherits_default_text_color_without_changing_existing_regi
     page = create_page(client)
     monkeypatch.setattr(pipeline.models, 'detect', lambda *args, **kwargs: [
         {'bbox': [20, 20, 200, 280], 'bubble': np.full((260, 180), 255, np.uint8)}])
+    # This white fixture exercises style inheritance, not OCR recognition.
+    monkeypatch.setattr(pipeline.models, 'read_ocr_groups', lambda *args: '元の文字')
     request = server.JobRequest(action='analyze', default_text_style={'text_fill': 'solid', 'color_start': '#ffffff'})
     result = pipeline.process_page(page['id'], request, lambda *args: None)
     assert result['regions'][0]['color_start'] == '#ffffff'
@@ -109,6 +111,66 @@ def test_runtime_reports_loaded_server_version(client, monkeypatch):
     response = client.get('/api/status')
     assert response.status_code == 200
     assert response.json()['version'] == server.app.version
+
+
+def test_source_correction_does_not_silently_reuse_old_translation(client):
+    page = create_page(client)
+    base = f"/api/sessions/{page['id']}"
+    r = client.post(base+'/regions', json={'bbox': [20, 20, 200, 250]}).json()['regions'][0]
+    endpoint = base+f"/regions/{r['id']}?render=true"
+    initial = {'source': '七時です。', 'translation': '일곱 시입니다.'}
+    assert client.patch(endpoint, json=initial).status_code == 200
+    # The editor submits unchanged Korean along with the corrected Japanese.
+    corrected = client.patch(endpoint, json={**initial, 'source': '九時です。'}).json()['regions'][0]
+    assert corrected['translation_stale'] and corrected['translation'] == initial['translation']
+    reader = client.get(f"/api/reader/{page['id']}").json()['regions'][0]
+    assert reader['translation_stale']
+    confirmed = client.patch(endpoint, json={'confirm_translation': True}).json()['regions'][0]
+    assert not confirmed['translation_stale']
+    assert confirmed['translated_source'] == '九時です。'
+    assert confirmed['translation_origin'] == 'manual'
+
+
+def test_layout_buttons_render_existing_korean_without_translation_or_color_changes(client, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError('Layout changes must not invoke Ollama or OCR')
+    monkeypatch.setattr(server.translation, 'translate', forbidden)
+    monkeypatch.setattr(server.models, 'ocr', forbidden)
+    page = create_page(client)
+    base = f"/api/sessions/{page['id']}"
+    first = client.post(base+'/regions', json={'bbox': [20, 20, 110, 300]}).json()['regions'][0]
+    created = client.post(base+'/regions', json={'bbox': [130, 20, 220, 300]}).json()
+    second = next(r for r in created['regions'] if r['id'] == created['selected_id'])
+    text = '가나다라마바사'
+    for region in (first, second):
+        assert client.patch(base+f"/regions/{region['id']}", json={
+            'translation': text, 'text_fill': 'solid', 'color_start': '#123456', 'max_font': 24}).status_code == 200
+    vertical = client.post(base+'/layout', json={'writing_mode': 'vertical'}).json()
+    assert all(r['writing_mode'] == 'vertical' and r['translation'] == text for r in vertical['regions'])
+    before = np.array(Image.open(storage.output_path(storage.load(page['id']))))
+    horizontal = client.post(base+'/layout', json={'writing_mode': 'horizontal', 'region_ids': [first['id']]}).json()
+    by_id = {r['id']: r for r in horizontal['regions']}
+    assert by_id[first['id']]['writing_mode'] == 'horizontal'
+    assert by_id[second['id']]['writing_mode'] == 'vertical'
+    assert all(r['color_start'] == '#123456' and r['translation'] == text for r in horizontal['regions'])
+    after = np.array(Image.open(storage.output_path(storage.load(page['id']))))
+    assert not np.array_equal(before[:, :120], after[:, :120])
+    assert np.array_equal(before[:, 120:], after[:, 120:])
+    restored = client.post(base+'/undo').json()
+    assert all(r['writing_mode'] == 'vertical' for r in restored['regions'])
+    assert client.post(base+'/layout', json={'writing_mode': 'bogus'}).status_code == 422
+    assert client.post(base+'/layout', json={'writing_mode': 'vertical', 'region_ids': ['missing']}).status_code == 404
+
+
+def test_default_output_direction_applies_to_new_manual_regions(client):
+    page = create_page(client)
+    base = f"/api/sessions/{page['id']}"
+    assert client.post(base+'/layout', json={'writing_mode': 'horizontal'}).status_code == 200
+    result = client.post(base+'/regions', json={'bbox': [20, 20, 210, 300]}).json()
+    assert result['regions'][0]['writing_mode'] == 'horizontal'
+    result = client.post(base+'/regions', json={'bbox': [40, 40, 190, 280], 'writing_mode': 'vertical'}).json()
+    selected = next(r for r in result['regions'] if r['id'] == result['selected_id'])
+    assert selected['writing_mode'] == 'vertical'
 
 
 def test_edit_render_download_and_export(client):

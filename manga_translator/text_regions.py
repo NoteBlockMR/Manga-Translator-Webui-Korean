@@ -6,7 +6,7 @@ from .color_text import distinct_ink
 from .enclosed_text import complete_anchor_columns
 
 
-def split_vertical_boxes(lines, rgb, force=False):
+def split_vertical_boxes(lines, rgb, force=False, column_gap=None):
     """Split columns already fused into one detector box before line grouping."""
     gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY)
     result=[]
@@ -31,7 +31,7 @@ def split_vertical_boxes(lines, rgb, force=False):
         for col,on in enumerate(np.r_[active,False]):
             if on and start is None:start=col
             if not on and start is not None:spans.append([start,col]);start=None
-        gap_limit=max(2,round(size*(.18 if force else .65)))
+        gap_limit=column_gap if column_gap is not None else max(2,round(size*(.18 if force else .65)))
         bands=[]
         for left,right in spans:
             if bands and left-bands[-1][1]<gap_limit:bands[-1][1]=right
@@ -39,13 +39,18 @@ def split_vertical_boxes(lines, rgb, force=False):
         # Rejoin narrow disconnected radicals of one glyph.
         merged=[]
         for left,right in bands:
-            if merged and (right-left<size*.4 or merged[-1][1]-merged[-1][0]<size*.4):merged[-1][1]=right
+            nearby = merged and (column_gap is None or left-merged[-1][1] <= max(2, size*.5))
+            if nearby and (right-left<size*.4 or merged[-1][1]-merged[-1][0]<size*.4):merged[-1][1]=right
             else:merged.append([left,right])
         boxes=[]
         for left,right in merged:
             yy,_=np.nonzero(clean[:,left:right])
             if not len(yy):continue
             top,bottom=int(yy.min()),int(yy.max())+1
+            if column_gap is not None and bottom-top < size*.75 and right-left < size*.5:
+                # An isolated speck / balloon corner must not invalidate all
+                # real columns or widen a column into an adjacent dialogue.
+                continue
             if bottom-top<max(size*1.5,(right-left)*1.4):boxes=[];break
             boxes.append([x+left,y+top,x+right,y+bottom])
         if len(boxes)<2:result.append(line);continue

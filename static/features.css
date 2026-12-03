@@ -15,6 +15,7 @@
 .secondary-workflow{margin-top:-6px}.secondary-workflow button{font-size:.72rem}
 .prompt-preview{max-height:110px;overflow-y:auto;overflow-wrap:anywhere}.text-color-preview{font-size:20px;font-weight:800;line-height:1.5;padding:12px 0;background-clip:text;-webkit-background-clip:text}.selected-editor input[type=color]{width:100%;height:38px;padding:3px}
 .quick-colors{padding:12px;margin:12px 0 18px;border:1px solid #d7dcf2;border-radius:8px;background:#f8f9ff}.quick-colors>strong{font-size:.85rem}.quick-colors label{display:block;margin:8px 0 4px;font-size:.72rem}.quick-colors input[type=color]{width:100%;height:36px;padding:3px}.quick-colors .color-buttons{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.quick-colors button{flex:1;padding:7px 6px;font-size:.7rem}.quick-colors .text-color-preview{font-size:17px}.quick-colors .help{margin-bottom:0}
+.quick-layout button.active{background:#e7e7ff;border-color:#655ce2;color:#4439b7;font-weight:700}
 .tools{flex-wrap:wrap}.tools #deleteSelectedButton{color:#aa6671}.tools #undoEditButton{color:#6473ac}
 .library{max-height:calc(100vh - 78px);overflow-y:auto}.library .page-list{flex:1;min-height:130px}
 .canvas-scroll canvas{position:relative;pointer-events:auto;z-index:1}

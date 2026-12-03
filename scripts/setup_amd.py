@@ -126,6 +126,8 @@ def main():
     (ROOT / 'runtime.json').write_text(json.dumps({'gpu_target': target, 'torch': TORCH, 'rocm': '10.1.0'}, indent=2), encoding='utf-8')
     if not args.skip_models and confirm('Download speech bubble, text-line and Japanese OCR models now?', default=True, assume_yes=args.yes):
         run([python, ROOT / 'scripts/download_models.py'])
+        if confirm('Prepare PP-OCRv6 GPU in a separate environment and verify GPU inference?', default=True, assume_yes=args.yes):
+            run([python, ROOT / 'scripts/setup_ocr.py', '--gpu'])
     ollama = find_ollama()
     if ollama is None:
         print('\nOllama was not found. Install and start it from https://ollama.com/download/windows')

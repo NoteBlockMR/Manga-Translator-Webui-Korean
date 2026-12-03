@@ -4,10 +4,28 @@ from .geometry import reading_order
 from .effects import is_excluded, is_effect
 
 
+def region_context(state, region, context_note='', previous_context='', separate_vertical_lines=False):
+    notes = f'Character relationships and story notes:\n{context_note}\n\n'
+    independent = (separate_vertical_lines or state.get('analysis_options', {}).get('separate_vertical_lines', False)) and region.get('text_direction') == 'vertical'
+    if independent:
+        return notes+'Independent vertical region: translate this target alone. Neighbouring dialogue is intentionally omitted.'
+    current = '\n'.join(f"{i+1}. {r['source']}" for i, r in enumerate(state['regions'])
+                        if r['id'] != region['id'] and r['enabled'] and not is_excluded(state, r))
+    return notes+f'Previous page dialogue and translations:\n{previous_context[-3500:]}\n\nOther current-page Japanese dialogue (reference only):\n{current}'
+
+
 def process_page(session_id, request, progress, previous_context='', cancel_token=None):
     if cancel_token:
         cancel_token.check()
     state = storage.load(session_id)
+    default_writing_mode = getattr(request, 'default_writing_mode', None)
+    if default_writing_mode is not None and state.get('default_writing_mode', 'auto') != default_writing_mode:
+        current = state['output_revision'] == state['revision']
+        state['default_writing_mode'] = default_writing_mode
+        state['revision'] += 1
+        if current:
+            state['output_revision'] = state['revision']
+        storage.save(state)
     full = request.action == 'full'
     explain_now = getattr(request, 'explain_effects', False) and request.action in ('translate', 'full')
     exclude_effects = getattr(request, 'exclude_effects', True) or explain_now or request.action == 'effects'
@@ -28,7 +46,8 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
         progress('말풍선 모델 준비 중', .03)
         detected = models.detect(storage.original(state), request.confidence, request.size, request.detailed, progress,
                                  negative_text=getattr(request, 'negative_text', True),
-                                 separate_vertical_lines=getattr(request, 'separate_vertical_lines', False))
+                                 separate_vertical_lines=getattr(request, 'separate_vertical_lines', False),
+                                 tile_size=getattr(request, 'tile_size', 768), analysis_profile=getattr(request, 'analysis_profile', 'original'))
         if cancel_token:
             cancel_token.check()
         # Re-analysis can also be undone with Ctrl+Z.
@@ -41,21 +60,31 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
                 region.update(default_style.model_dump())
         state['regions'] = reading_order(state['regions'])
         state['analysis_complete'] = True
+        state['analysis_options'] = {'separate_vertical_lines': getattr(request, 'separate_vertical_lines', False),
+                                     'tile_size': getattr(request, 'tile_size', 768), 'analysis_profile': getattr(request, 'analysis_profile', 'original')}
         state['revision'] += 1
         storage.save(state)
-    regions = [r for r in state['regions'] if r['enabled'] and
-               (request.region_ids is None or r['id'] in request.region_ids)]
+    storage.refresh_duplicate_flags(state)
+    requested_ids = set(request.region_ids) if request.region_ids is not None else None
+    if requested_ids is not None:
+        requested_ids |= {r['duplicate_of'] for r in state['regions'] if r['id'] in requested_ids and r.get('duplicate_of')}
+    regions = [r for r in state['regions'] if r['enabled'] and not r.get('duplicate_of') and
+               (requested_ids is None or r['id'] in requested_ids)]
     if request.action in ('analyze', 'ocr') or full:
         targets = [r for r in regions if not full or not r['source'].strip()]
         if targets:
             storage.snapshot_edit(state, label='일본어 OCR')
         for index, region in enumerate(targets):
             progress(f'일본어 OCR {index+1}/{len(targets)}', .42 + (.2 if full else .52)*index/max(len(targets), 1))
-            groups = storage.ocr_crop_groups(state, region)
-            source = '\n'.join(''.join(models.ocr(crop) for crop in group) for group in groups)
-            if source != region['source']:
-                region['effect_note'] = ''
-            region['source'] = source
+            engine = getattr(request, 'ocr_engine', 'manga_ocr')
+            groups = storage.ocr_crop_groups(state, region, engine)
+            source = models.read_ocr_groups(groups, engine, getattr(request, 'analysis_profile', 'original'), cancel_token)
+            if not source.strip():
+                region['warning'] = 'OCR로 원문을 읽지 못했습니다. 글자 마스크를 확인하거나 다른 OCR 모델로 다시 읽어 주세요.'
+                storage.save(state)
+                raise ValueError(region['warning'])
+            storage.set_source(region, source)
+            region['ocr_engine'] = engine
             region['warning'] = '' if groups else '글자 픽셀이 거의 없습니다. 마스크를 확인하세요.'
             state['revision'] += 1
             storage.save(state)
@@ -66,21 +95,20 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
         nsfw_id = getattr(request, 'nsfw_id', '')
         voice_prompts.instructions(personality_id, nsfw_id)
         models.unload()
-        current = '\n'.join(f"{i+1}. {r['source']}" for i, r in enumerate(state['regions']) if r['enabled'] and not is_excluded(state, r))
-        context = (f'Character relationships and story notes:\n{getattr(request, "context_note", "")}\n\n'
-                   f'Previous page dialogue and translations:\n{previous_context[-3500:]}\n\n'
-                   f'Current page Japanese dialogue:\n{current}')
         targets = [r for r in regions if r['source'].strip() and not is_excluded(state, r) and
-                   (not request.only_missing or not r['translation'].strip())]
+                   (not request.only_missing or not r['translation'].strip() or storage.translation_is_stale(r))]
         if targets:
             storage.snapshot_edit(state, label='한국어 번역')
         for index, region in enumerate(targets):
             progress(f'Ollama 한국어 번역 {index+1}/{len(targets)}',
                      (.65 if full else .05) + (.25 if full else .8)*index/max(len(targets), 1))
-            region['translation'] = translation.translate(region['source'], request.model, context,
+            context = region_context(state, region, getattr(request, 'context_note', ''), previous_context,
+                                     getattr(request, 'separate_vertical_lines', False))
+            text = translation.translate(region['source'], request.model, context,
                                                           request.glossary, request.style, getattr(request, 'tone', 'preserve'), cancel_token,
                                                           personality_id=region.get('personality_id') or personality_id,
                                                           nsfw_id=region.get('nsfw_id') or nsfw_id)
+            storage.bind_translation(region, text)
             state['revision'] += 1
             storage.save(state)
     if request.action == 'effects' or (request.action in ('translate', 'full') and getattr(request, 'explain_effects', False)):

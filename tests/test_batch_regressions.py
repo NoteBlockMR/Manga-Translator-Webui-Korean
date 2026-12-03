@@ -35,6 +35,34 @@ def test_folder_translation_reaches_second_page_after_japanese_ocr(tmp_path, mon
     assert before=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in source.iterdir()}
 
 
+def test_cli_duplicate_regions_are_not_retranslated_on_initial_run_or_resume(tmp_path, monkeypatch):
+    from PIL import ImageDraw
+    source = tmp_path/'input'
+    source.mkdir()
+    image = Image.new('RGB', (240, 320), 'white')
+    ImageDraw.Draw(image).text((80, 120), 'ABC', fill='black')
+    image.save(source/'000.png')
+    monkeypatch.setattr(storage, 'DATA', tmp_path/'unused')
+    monkeypatch.setattr(batch.translation, 'available_models', lambda: {'connected': True, 'models': ['stub'], 'preferred': 'stub'})
+    monkeypatch.setattr(batch.models, 'detect', lambda *a, **k: [
+        {'bbox': [30, 40, 210, 280], 'bubble': np.full((240, 180), 255, np.uint8)} for _ in range(2)])
+    monkeypatch.setattr(batch.models, 'ocr', lambda *a: '明日は晴れです。')
+    monkeypatch.setattr(batch.models, 'unload', lambda: None)
+    calls = []
+    monkeypatch.setattr(batch.translation, 'translate', lambda text, *a, **k: calls.append(text) or '내일은 맑습니다.')
+    args = SimpleNamespace(source=source, output=tmp_path/'output', model='stub', analyze_only=False,
+        glossary=None, size=1024, confidence=.3, no_tiles=False, no_negative_text=False, personality_id='', nsfw_id='',
+        style='자연스러운 만화 대사', tone='preserve', context_note='', include_effects=False, explain_effects=False,
+        force=False, inpaint_method=None, separate_vertical_lines=False)
+    assert batch.process(args) == 0
+    assert calls == ['明日は晴れです。']
+    assert batch.process(args) == 0
+    assert len(calls) == 1
+    metadata = json.loads(next((args.output/'metadata').glob('*.json')).read_text(encoding='utf-8'))
+    regions = metadata['regions']
+    assert len(regions) == 2 and regions[1]['duplicate_of'] == regions[0]['id']
+
+
 def test_auto_vertical_translation_uses_source_direction():
     rgb=np.full((260,120,3),255,np.uint8)
     bubble=np.full((260,120),255,np.uint8)

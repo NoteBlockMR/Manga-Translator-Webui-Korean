@@ -23,11 +23,11 @@ def normalized(text):
     return ''.join(unicodedata.normalize('NFKC', text).split())
 
 
-def request(action, separate, model):
+def request(action, separate, model, engine='manga_ocr'):
     return SimpleNamespace(action=action, confidence=.3, size=1024, detailed=True,
                            negative_text=True, separate_vertical_lines=separate, region_ids=None,
                            exclude_effects=False, font_id='', model=model, only_missing=False,
-                           glossary='', style='자연스러운 만화 대사', tone='preserve', context_note='')
+                           glossary='', style='자연스러운 만화 대사', tone='preserve', context_note='', ocr_engine=engine)
 
 
 def main():
@@ -35,6 +35,7 @@ def main():
     parser.add_argument('--output', default=str(ROOT/'results/overlap_audit'))
     parser.add_argument('--model', default='')
     parser.add_argument('--skip-translation', action='store_true')
+    parser.add_argument('--engine', choices=['ppocr_v6_gpu', 'ppocr_v6', 'manga_ocr'], default='manga_ocr')
     args = parser.parse_args()
     out = Path(args.output).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -51,7 +52,7 @@ def main():
         image.save(out/f'{tag}_original.png')
         state = storage.create(image, tag+'.png')
         original_hash = hashlib.sha256((storage.directory(state['id'])/'original.png').read_bytes()).hexdigest()
-        state = pipeline.process_page(state['id'], request('analyze', separate, model),
+        state = pipeline.process_page(state['id'], request('analyze', separate, model, args.engine),
                                       lambda message, *rest: print(tag, message, flush=True))
         pixels = np.array(image)
         truth = np.zeros(pixels.shape[:2], bool)
@@ -78,7 +79,7 @@ def main():
         entry['source_color_modes'] = color_modes
         if not args.skip_translation:
             models.unload()
-            state = pipeline.process_page(state['id'], request('translate', separate, model),
+            state = pipeline.process_page(state['id'], request('translate', separate, model, args.engine),
                                           lambda message, *rest: print(tag, message, flush=True))
             rendered = np.array(Image.open(storage.output_path(state)))
             Image.fromarray(rendered).save(out/f'{tag}_translated.png')
@@ -88,6 +89,8 @@ def main():
                          warnings=[r['warning'] for r in state['regions']],
                          translations=[r['translation'] for r in state['regions']],
                          output_current=state['output_revision'] == state['revision'])
+            if separate:
+                entry['neighbour_predicate_not_repeated'] = '즐기' not in state['regions'][3]['translation']
         entry['original_unchanged'] = original_hash == hashlib.sha256((storage.directory(state['id'])/'original.png').read_bytes()).hexdigest()
         entry['pass'] = (entry['regions'] == entry['expected_regions'] and entry['exact_ocr'] and
                          entry['missing_glyph_pixels'] == entry['duplicate_glyph_pixels'] == 0 and entry['original_unchanged'] and all(mode == 'solid' for mode in color_modes))
@@ -95,6 +98,8 @@ def main():
             entry['pass'] &= (entry['outside_changed_pixels'] == 0 and entry['output_current'] and
                               entry['translated_regions'] == entry['regions'] and
                               all(warning in ('', '원본 단색 추정') for warning in entry['warnings']))
+            if separate:
+                entry['pass'] &= entry['neighbour_predicate_not_repeated']
         results.append(entry)
         (out/'report.json').write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding='utf-8')
         print(json.dumps(entry, ensure_ascii=True), flush=True)

@@ -17,6 +17,10 @@ Ollama binaries, user fonts, or manga files. Setup downloads dependencies separa
 | Speech bubble model | https://huggingface.co/kitsumed/yolov8m_seg-speech-bubble — model card: GPL-3.0 |
 | Manga text-line model | https://huggingface.co/ogkalu/manga-text-detector-yolov8s — source model card; pinned revision in config.py |
 | Manga OCR | https://github.com/kha-white/manga-ocr and https://huggingface.co/kha-white/manga-ocr-base — Apache-2.0 |
+| PP-OCRv6 medium recognition | https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx — Apache-2.0; official model and character dictionary downloaded at the revision pinned in ppocr_v6.py |
+| PP-OCRv6 medium GPU recognition | https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_safetensors — Apache-2.0; Transformers weights at the revision pinned in ppocr_gpu.py |
+| PaddleX preprocessing / CTC decoding reference | https://github.com/PaddlePaddle/PaddleX/blob/develop/paddlex/inference/models/text_recognition/processors.py — Apache-2.0 |
+| ONNX Runtime | https://github.com/microsoft/onnxruntime — MIT |
 | PyTorch | https://github.com/pytorch/pytorch — BSD-style license and bundled component notices |
 | ROCm | https://github.com/ROCm/TheRock — component-specific licenses |
 | Transformers | https://github.com/huggingface/transformers — Apache-2.0 |
