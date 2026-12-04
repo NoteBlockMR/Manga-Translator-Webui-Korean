@@ -26,6 +26,8 @@ def effect_candidate(text):
 def exclusion_reason(state, region):
     if region.get('duplicate_of'):
         return '같은 글자 마스크가 겹치는 자동 감지 영역입니다. 중복 번역·출력에서 제외하며 기존 편집 내용은 보관합니다.'
+    if region.get('locked') and 'locked_exclusion' in region:
+        return region['locked_exclusion']
     if not state.get('exclude_effects', True):
         return ''
     kind = region.get('text_kind', 'auto')

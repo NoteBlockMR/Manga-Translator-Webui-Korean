@@ -142,3 +142,32 @@ test('single and batch jobs pass the selected OCR engine',async()=>{
   await h.run("startJob('analyze')");
   assert.equal(h.run('bodies.at(-1).ocr_engine'),'manga_ocr');
 });
+
+
+test('review inbox requests only visible pages and navigates to the selected region',async()=>{
+  const h=harness();
+  h.run(`pageItems=[{id:'visible'}];let requests=[],navigation=[];
+    api=async(url,opts)=>{requests.push([url,opts.body]);return {items:[{session_id:'visible',region_id:'r1',filename:'a.png',number:1,pending:true,acknowledged:false,issues:[{message:'번역이 짧습니다.'}],translation:'연소가?'}]};};
+    $('reviewDialog').showModal=()=>{};$('reviewDialog').close=()=>{};
+    navigateSession=async id=>navigation.push(id);choose=async id=>navigation.push(id);`);
+  await h.run('openReviewInbox()');
+  assert.deepEqual(JSON.parse(h.run('JSON.stringify(requests[0][1].session_ids)')),['visible']);
+  assert.match(h.element('reviewItems').innerHTML,/연소가/);
+  await h.run('openReviewItem(0)');
+  assert.deepEqual(JSON.parse(h.run('JSON.stringify(navigation)')),['visible','r1']);
+});
+
+test('comparison HTML escapes OCR content and marks stale choices',()=>{
+  const h=harness();
+  const html=h.run(`ocrComparisonHtml({review:{comparison_stale:true},ocr_comparison:{results:[{engine:'manga_ocr',text:'<script>unsafe</script>',error:''}]}})`);
+  assert.match(html,/&lt;script&gt;/);assert.match(html,/다시 비교/);assert.doesNotMatch(html,/<script>/);
+});
+
+test('lock toggle and OCR choice send explicit mutations after saving',async()=>{
+  const h=harness();
+  h.run(`state={id:'page',regions:[{id:'r1',locked:false,source:'original'}]};selectedId='r1';let mutations=[];
+    refreshPages=async()=>{};api=async(url,opts)=>{mutations.push([url,opts.body]);return {id:'page',regions:[{id:'r1',locked:true,source:'original'}]};};`);
+  await h.run('toggleRegionLock()');
+  assert.equal(h.run('mutations[0][1].locked'),true);
+  assert.equal(h.run('state.regions[0].source'),'original');
+});

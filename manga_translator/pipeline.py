@@ -2,6 +2,7 @@
 from . import models, storage, translation, fonts, voice_prompts
 from .geometry import reading_order
 from .effects import is_excluded, is_effect
+from . import review
 
 
 def region_context(state, region, context_note='', previous_context='', separate_vertical_lines=False):
@@ -18,8 +19,10 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
     if cancel_token:
         cancel_token.check()
     state = storage.load(session_id)
+    if request.action != 'compare_ocr':
+        storage.prune_empty_auto_regions(state)
     default_writing_mode = getattr(request, 'default_writing_mode', None)
-    if default_writing_mode is not None and state.get('default_writing_mode', 'auto') != default_writing_mode:
+    if request.action != 'compare_ocr' and default_writing_mode is not None and state.get('default_writing_mode', 'auto') != default_writing_mode:
         current = state['output_revision'] == state['revision']
         state['default_writing_mode'] = default_writing_mode
         state['revision'] += 1
@@ -29,7 +32,7 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
     full = request.action == 'full'
     explain_now = getattr(request, 'explain_effects', False) and request.action in ('translate', 'full')
     exclude_effects = getattr(request, 'exclude_effects', True) or explain_now or request.action == 'effects'
-    if 'exclude_effects' not in state or state['exclude_effects'] != exclude_effects:
+    if request.action != 'compare_ocr' and ('exclude_effects' not in state or state['exclude_effects'] != exclude_effects):
         storage.snapshot_edit(state, label='효과음 제외 설정 변경')
         state['exclude_effects'] = exclude_effects
         state['revision'] += 1
@@ -52,24 +55,45 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
             cancel_token.check()
         # Re-analysis can also be undone with Ctrl+Z.
         storage.snapshot_edit(state, label='말풍선 분석')
-        state['regions'] = []
-        for candidate in detected:
-            region = storage.add_region(state, **candidate)
-            default_style = getattr(request, 'default_text_style', None)
-            if default_style is not None:
-                region.update(default_style.model_dump())
-        state['regions'] = reading_order(state['regions'])
+        default_style = getattr(request, 'default_text_style', None)
+        storage.replace_detected(state, detected, default_style.model_dump() if default_style is not None else None)
         state['analysis_complete'] = True
         state['analysis_options'] = {'separate_vertical_lines': getattr(request, 'separate_vertical_lines', False),
                                      'tile_size': getattr(request, 'tile_size', 768), 'analysis_profile': getattr(request, 'analysis_profile', 'original')}
         state['revision'] += 1
         storage.save(state)
-    storage.refresh_duplicate_flags(state)
+    if request.action != 'compare_ocr':
+        storage.refresh_duplicate_flags(state)
     requested_ids = set(request.region_ids) if request.region_ids is not None else None
     if requested_ids is not None:
         requested_ids |= {r['duplicate_of'] for r in state['regions'] if r['id'] in requested_ids and r.get('duplicate_of')}
     regions = [r for r in state['regions'] if r['enabled'] and not r.get('duplicate_of') and
                (requested_ids is None or r['id'] in requested_ids)]
+    if request.action == 'compare_ocr':
+        storage.snapshot_edit(state, label='두 OCR 원문 비교')
+        v6 = getattr(request, 'ocr_engine', 'ppocr_v6_gpu')
+        v6 = v6 if v6 in ('ppocr_v6', 'ppocr_v6_gpu') else 'ppocr_v6'
+        try:
+            for index, region in enumerate(regions):
+                results = []
+                for engine_index, engine in enumerate((v6, 'manga_ocr')):
+                    progress(f'OCR 비교 {index+1}/{len(regions)} · {engine}', .05+.85*(index*2+engine_index)/max(1, len(regions)*2))
+                    models.unload()
+                    try:
+                        groups = storage.ocr_crop_groups(state, region, engine)
+                        text = models.read_ocr_groups(groups, engine, getattr(request, 'analysis_profile', 'original'), cancel_token)
+                        results.append({'engine': engine, 'text': text, 'error': '' if text.strip() else '원문을 읽지 못했습니다.'})
+                    except Exception as exc:
+                        if cancel_token:
+                            cancel_token.check()
+                        results.append({'engine': engine, 'text': '', 'error': str(exc)})
+                region['ocr_comparison'] = {'input_key': review.comparison_key(region, storage.mask_digest(state, region)),
+                                            'results': results}
+                storage.metadata_changed(state)
+        finally:
+            models.unload()
+        return state
+    regions = [r for r in regions if not r.get('locked')]
     if request.action in ('analyze', 'ocr') or full:
         targets = [r for r in regions if not full or not r['source'].strip()]
         if targets:

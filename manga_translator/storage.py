@@ -5,6 +5,7 @@ import uuid
 import zipfile
 import shutil
 import re
+import hashlib
 from pathlib import Path
 
 import cv2
@@ -20,6 +21,7 @@ from .color_text import color_seed
 from .outlined_text import bright_seed
 from .ocr_layout import split_line, vertical_paragraph, horizontal_paragraph
 from .color_text import contrast_seed
+from . import review
 
 STATE_LOCK = threading.RLock()
 
@@ -106,6 +108,8 @@ def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, 
 
 
 def refresh_ink(state, region):
+    if region.get('locked'):
+        return
     crop = np.array(original(state).crop(region['bbox']))
     bubble = mask(state, region)
     ink_mode = region.get('ink_mode', 'auto')
@@ -149,6 +153,8 @@ def limit_text_ink(ink, region):
 
 
 def ensure_ink_polarity(state, region):
+    if region.get('locked'):
+        return
     """Repair legacy automatic negative masks while preserving painted masks."""
     if region.get('ink_manual'):
         return
@@ -316,7 +322,11 @@ def ocr_crop_groups(state, region, engine='manga_ocr'):
         else:
             return [[crop]]
         return [crops] if crops else []
+    ensure_ink_polarity(state, region)
     original_pixels=np.array(original(state))
+    from .geometry import safe_mask
+    bx, by, br, bb = region['bbox']
+    selected_ink = (mask(state, region, 'ink') > 0) & (safe_mask(mask(state, region), region.get('margin', 3)) > 0)
     groups=[]
     for x,y,r,b in region['color_text_lines']:
         line_x, line_y, line_r, line_b = x, y, r, b
@@ -326,7 +336,14 @@ def ocr_crop_groups(state, region, engine='manga_ocr'):
         # Padding is for OCR whitespace, not another copy of adjacent glyphs.
         allowed = np.zeros(seed.shape, bool)
         allowed[max(0,line_y-y):min(b-y,line_b-y),max(0,line_x-x):min(r-x,line_r-x)] = True
+        selected = np.zeros(seed.shape, bool)
+        ix, iy, ir, ib = max(x, bx), max(y, by), min(r, br), min(b, bb)
+        if ir > ix and ib > iy:
+            selected[iy-y:ib-y, ix-x:ir-x] = selected_ink[iy-by:ib-by, ix-bx:ir-bx]
+        allowed &= selected
         seed[~allowed] = 0
+        if np.count_nonzero(seed) < 8:
+            continue
         normalized=np.full_like(pixels,255);normalized[seed>0]=0
         # Very wide lines become unreadable when Manga OCR squashes them into
         # its square input. Split at low-ink columns before resizing.
@@ -372,6 +389,85 @@ def translation_needs_update(region):
            bool(region.get('merged_from') and not region.get('translation', '').strip()))
 
 
+def mask_digest(state, region, ink=None):
+    ink = mask(state, region, 'ink') if ink is None else ink
+    digest = hashlib.sha256(mask(state, region).tobytes())
+    digest.update(ink.tobytes())
+    return digest.hexdigest()
+
+
+def review_status(state, region):
+    ink = mask(state, region, 'ink')
+    return review.status(state, region, mask_digest(state, region, ink), int(np.count_nonzero(ink)))
+
+
+def metadata_changed(state):
+    current = state['output_revision'] == state['revision']
+    state['revision'] += 1
+    if current:
+        state['output_revision'] = state['revision']
+    save(state)
+
+
+def prune_empty_auto_regions(state):
+    """Remove unedited, verifiably empty legacy detections with one undo step."""
+    removed = []
+    for region in state['regions']:
+        if not region.get('enabled', True) or region.get('manual') or region.get('ink_manual') or region.get('locked'):
+            continue
+        if any(region.get(key, '').strip() for key in ('source', 'translation', 'speaker', 'effect_note', 'personality_id', 'nsfw_id', 'font_id')):
+            continue
+        if region.get('erase_only') or region.get('text_kind', 'auto') != 'auto' or region.get('text_fill', 'auto') != 'auto' or region.get('writing_mode', 'auto') != 'auto':
+            continue
+        if region.get('margin', 3) != 3 or region.get('expansion', 1) != 1 or region.get('max_font', 42) != 42:
+            continue
+        if np.count_nonzero(mask(state, region, 'ink')) >= 8:
+            continue
+        crop = np.array(original(state).crop(region['bbox']))
+        recalculated = limit_text_ink(automatic_ink(crop, mask(state, region), region), region)
+        if np.count_nonzero(recalculated) < 8:
+            removed.append(region['id'])
+    if removed:
+        snapshot_edit(state, label='글자 없는 자동 영역 정리 · Ctrl+Z로 복구')
+        state['regions'] = [r for r in state['regions'] if r['id'] not in removed]
+        state['last_empty_cleanup'] = removed
+        state['revision'] += 1
+        save(state)
+    return removed
+
+
+def replace_detected(state, candidates, default_style=None):
+    """Keep locked records and subtract their masks from new detections."""
+    protected = [(r, mask(state, r)) for r in state['regions'] if r.get('locked')]
+    state['regions'] = [r for r, _ in protected]
+    for original_candidate in candidates:
+        candidate = dict(original_candidate)
+        x, y, r, b = candidate['bbox']
+        bubble = candidate['bubble'].copy()
+        clipped = False
+        for locked, locked_mask in protected:
+            ax, ay, ar, ab = locked['bbox']
+            ix, iy, ir, ib = max(x, ax), max(y, ay), min(r, ar), min(b, ab)
+            if ir > ix and ib > iy:
+                patch = bubble[iy-y:ib-y, ix-x:ir-x]
+                block = locked_mask[iy-ay:ib-ay, ix-ax:ir-ax] > 0
+                clipped |= bool(np.any(patch[block]))
+                patch[block] = 0
+        candidate['bubble'] = bubble
+        if clipped:
+            crop = np.array(original(state).crop(candidate['bbox']))
+            ink = candidate.get('ink_override')
+            ink = automatic_ink(crop, bubble, candidate) if ink is None else ink.copy()
+            ink[bubble == 0] = 0
+            if np.count_nonzero(ink) < 8:
+                continue
+            candidate['ink_override'] = ink
+        added = add_region(state, **candidate)
+        if default_style:
+            added.update(default_style)
+    state['regions'] = reading_order(state['regions'])
+
+
 def set_source(region, source):
     if source != region.get('source', ''):
         if region.get('translation', '').strip():
@@ -395,7 +491,7 @@ def refresh_duplicate_flags(state, merge_partial=True):
         region.pop('duplicate_of', None)
     eligible = []
     for region in state['regions']:
-        if not region['enabled'] or region.get('manual') or region.get('ink_manual') or is_excluded(state, region):
+        if not region['enabled'] or ((region.get('manual') or region.get('ink_manual')) and not region.get('locked')) or is_excluded(state, region):
             continue
         ink = mask(state, region, 'ink') > 0
         area = int(np.count_nonzero(ink))
@@ -403,7 +499,7 @@ def refresh_duplicate_flags(state, merge_partial=True):
             eligible.append((area, region, ink))
     if merge_partial:
         from .overlap import groups, combined
-        candidates = [(area, r, ink) for area, r, ink in eligible if not r.get('text_color_hint') and r.get('detection_source') != 'outlined_text']
+        candidates = [(area, r, ink) for area, r, ink in eligible if not r.get('locked') and not r.get('text_color_hint') and r.get('detection_source') != 'outlined_text']
         additions = []
         for indices in groups([item[1] for item in candidates], [item[2] for item in candidates]):
             items = [candidates[index] for index in indices]
@@ -426,9 +522,11 @@ def refresh_duplicate_flags(state, merge_partial=True):
             refresh_duplicate_flags(state, merge_partial=False)
             return
     kept = []
-    for area, region, ink in sorted(eligible, key=lambda item: -item[0]):
+    for area, region, ink in sorted(eligible, key=lambda item: (not item[1].get('locked', False), -item[0])):
         x, y, r, b = region['bbox']
         for _, other, other_ink in kept:
+            if region.get('locked'):
+                break
             ax, ay, ar, ab = other['bbox']
             ix, iy, ir, ib = max(x, ax), max(y, ay), min(r, ar), min(b, ab)
             if ir <= ix or ib <= iy:
@@ -470,7 +568,7 @@ def render(state, progress=lambda message: None, cancel_token=None):
         x1, y1, x2, y2 = region['bbox']
         crop, warning = compose_region(output[y1:y2, x1:x2], mask(state, region),
                                        mask(state, region, 'ink'), region['translation'],
-                                       region['margin'], region['max_font'], region.get('font_id') or state.get('font_id', ''),
+                                       region['margin'], region['max_font'], region.get('font_id') or (region.get('locked_page_font', '') if region.get('locked') else state.get('font_id', '')),
                                        text_fill=region.get('text_fill', 'auto'),
                                        color_start=region.get('color_start', '#ff4d8d'),
                                        color_end=region.get('color_end', '#7856ff'),
@@ -521,6 +619,7 @@ def public(state):
             visible_number += 1
         item = dict(region)
         item['translation_stale'] = translation_is_stale(region)
+        item['review'] = review_status(state, region)
         item['text_kind'] = region.get('text_kind', 'auto')
         item['is_effect'] = is_effect(region)
         item['exclusion_reason'] = exclusion_reason(state, region)

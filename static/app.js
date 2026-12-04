@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.6.8';
+const APP_VERSION='0.6.9';
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
 let state = null, selectedId = null, view = 'bubble', tool = 'select', busy = false;
@@ -33,7 +33,7 @@ async function api(path, options = {}) {
   const response = await fetch(path, options);
   if (!response.ok) {
     let error; try { error = await response.json(); } catch { error = {}; }
-    if(response.status===404&&/^\/api\/(folders|fonts|batch)(\/|$)/.test(path))throw new Error('서버가 이전 버전으로 실행 중일 수 있습니다. 기존 서버 창에서 Ctrl+C로 종료하고 start.bat을 다시 실행한 뒤 Ctrl+F5로 새로고침하세요.');
+    if(response.status===404&&(/^\/api\/(folders|fonts|batch|review)(\/|$)/.test(path)||/\/(lock|review|ocr-choice)$/.test(path)))throw new Error('서버가 이전 버전으로 실행 중일 수 있습니다. 기존 서버 창에서 Ctrl+C로 종료하고 start.bat을 다시 실행한 뒤 Ctrl+F5로 새로고침하세요.');
     throw new Error(typeof error.detail === 'string' ? error.detail : `요청을 처리하지 못했습니다 (${response.status}).`);
   }
   return response.json();
@@ -61,7 +61,8 @@ function updateControls() {
   $('readerButton').disabled = busy || !pageItems.length;
   $('archiveInput').disabled=busy;
   $('undoEditButton').disabled = busy || !state || (!dirty && !state.undo_count);
-  $('deleteSelectedButton').disabled = busy || !selected();
+  $('deleteSelectedButton').disabled = busy || !selected() || !!selected()?.locked;
+  $('reviewInboxButton').disabled=busy||!pageItems.length;
   for(const id of ['folderPath','folderRecursive','addFolderButton','showAllPages']) $(id).disabled=busy;
   $('downloadButton').disabled = !state?.output_url || busy || dirty || fontPending || effectsPending || state.translation_pending || state.output_revision !== state.revision;
   $('exportButton').disabled = !state || busy || dirty;
@@ -71,10 +72,10 @@ function updateControls() {
   for(const id of ['fontSelect','fontFile','folderButton']) $(id).disabled=busy;
   for(const id of ['analysisTileSize','analysisProfile','ocrEngine'])$(id).disabled=busy;
   for(const id of ['quickBlack','quickWhite','quickAuto','quickColorMode','quickColorStart','quickColorEnd','quickColorDirection'])$(id).disabled=busy;
-  $('applySelectedColor').disabled=busy||!selected();
+  $('applySelectedColor').disabled=busy||!selected()||!!selected()?.locked;
   $('applyPageColor').disabled=busy||!hasRegions;
   for(const id of ['toneSelect','personalitySelect','nsfwSelect','contextNotes','retranslateExisting','excludeEffects','explainEffects','negativeText','separateVerticalLines','detectSize','confidence','detailed','glossary','styleInput']) $(id).disabled=busy;
-  document.querySelectorAll('#regionEditor button,#regionEditor input,#regionEditor textarea,#regionEditor select').forEach(el => el.disabled = busy);
+  document.querySelectorAll('#regionEditor button,#regionEditor input,#regionEditor textarea,#regionEditor select').forEach(el => {el.disabled=busy || (!!selected()?.locked && !['toggleRegionLock','reviewRegion','compareOcr'].includes(el.id));if(el.dataset.ocrChoice)el.disabled=busy||!!selected()?.locked||!!selected()?.review?.comparison_stale||el.dataset.invalid==='true';});
   $('staleLabel').textContent = state?.output_url && (dirty || fontPending || effectsPending || state.output_revision !== state.revision) ? '수정한 내용을 미리보기에 반영해 주세요' : '';
   $('canvas').style.cursor = tool === 'select' ? 'default' : tool === 'rectangle' ? 'crosshair' : 'cell';
   $('cancelJobButton').hidden=!activeJob;
@@ -125,7 +126,7 @@ async function acceptState(next, reset = false, options = {}) {
 function renderRegionList() {
   const active=(state?.regions||[]).filter(r=>!r.duplicate_of),archived=(state?.regions||[]).filter(r=>r.duplicate_of);
   $('regionCount').textContent = active.length;
-  $('regionList').innerHTML = active.length ? active.map(r => `<button class="region-chip ${r.id===selectedId?'active':''} ${r.enabled?'':'off'}" data-id="${r.id}" title="${escapeHtml(r.source||'원문 없음')}">${r.number}${r.translation?' ✓':''}</button>`).join('') : '<p class="placeholder">자동 분석하거나 영역을 직접 추가하세요.</p>';
+  $('regionList').innerHTML = active.length ? active.map(r => `<button class="region-chip ${r.id===selectedId?'active':''} ${r.enabled?'':'off'}" data-id="${r.id}" title="${escapeHtml(r.source||'원문 없음')}">${r.number}${r.locked?' 🔒':''}${r.review?.pending?' !':r.translation?' ✓':''}</button>`).join('') : '<p class="placeholder">자동 분석하거나 영역을 직접 추가하세요.</p>';
   if(archived.length)$('regionList').innerHTML+=`<details><summary>보관된 중복 영역 ${archived.length}개</summary>${archived.map(r=>`<button class="region-chip off" data-id="${r.id}" title="${escapeHtml(r.source||'원문 없음')}">보관 ${r.number}</button>`).join('')}</details>`;
   $('regionList').querySelectorAll('button').forEach(b => b.onclick=()=>guard(()=>choose(b.dataset.id)));
 }
@@ -134,6 +135,37 @@ function voiceOptions(kind,value='',inherit=false){
   return `<option value="">${inherit?'기본 성향 사용':'원문 유지 · 지정 안 함'}</option>`+
     (inherit?`<option value="none" ${value==='none'?'selected':''}>이 말풍선은 성향 적용 안 함</option>`:'')+
     voicePresets[kind].map(row=>`<option value="${row.id}" ${value===row.id?'selected':''}>${escapeHtml(row.label)}</option>`).join('');
+}
+function ocrComparisonHtml(region){
+  const comparison=region.ocr_comparison;if(!comparison)return '';
+  return `<section class="ocr-comparison"><h4>OCR 비교 결과</h4>${region.review?.comparison_stale?'<p class="warning">마스크나 설정이 바뀌었습니다. 다시 비교하세요.</p>':''}${(comparison.results||[]).map(row=>`<div class="ocr-result"><strong>${row.engine==='manga_ocr'?'MangaOCR':row.engine==='ppocr_v6_gpu'?'PP-OCRv6 GPU':'PP-OCRv6 CPU'}</strong><pre>${escapeHtml(row.error||row.text)}</pre><button data-ocr-choice="${escapeHtml(row.engine)}" data-invalid="${!!row.error||!row.text?.trim()}">이 원문 적용</button></div>`).join('')}</section>`;
+}
+async function toggleRegionLock(){
+  if(busy||!selected())return;await saveSelected();if(busy||!selected())return;
+  setBusy(true);try{await acceptState(await api(`/api/sessions/${state.id}/regions/${selectedId}/lock`,{method:'POST',body:{locked:!selected().locked}}));await refreshPages();}finally{setBusy(false);}
+}
+async function toggleReviewAcknowledgement(){
+  if(busy||!selected())return;await saveSelected();if(busy||!selected())return;
+  setBusy(true);try{await acceptState(await api(`/api/sessions/${state.id}/regions/${selectedId}/review`,{method:'POST',body:{acknowledged:!selected().review?.acknowledged}}));}finally{setBusy(false);}
+}
+async function applyOcrChoice(engine){
+  if(busy||!selected())return;await saveSelected();if(busy||!selected())return;
+  setBusy(true);try{await acceptState(await api(`/api/sessions/${state.id}/regions/${selectedId}/ocr-choice`,{method:'POST',body:{engine}}));await refreshPages();notify('원문을 적용했습니다. 번역이 오래된 경우 이 대사 재번역을 실행하세요.',true);}finally{setBusy(false);}
+}
+let reviewRows=[];
+function renderReviewInbox(){
+  const rows=reviewRows.filter(row=>!row.acknowledged||$('showAcknowledgedReview').checked);
+  $('reviewSummary').textContent=`확인 필요 ${reviewRows.filter(r=>r.pending).length}개 · 확인함 ${reviewRows.filter(r=>r.acknowledged).length}개`;
+  $('reviewItems').innerHTML=rows.length?rows.map(row=>`<button class="review-item" data-review-index="${reviewRows.indexOf(row)}"><strong>${escapeHtml(row.filename)} · 말풍선 ${row.number}${row.locked?' · 잠금':''}</strong><span>${escapeHtml(row.issues.map(i=>i.message).join(' / '))}</span><small>${escapeHtml(row.translation||row.source||'원문 없음')}</small></button>`).join(''):'<p>현재 조건에서 확인할 후보가 없습니다.</p>';
+  $('reviewItems').querySelectorAll('[data-review-index]').forEach(button=>button.onclick=()=>guard(()=>openReviewItem(Number(button.dataset.reviewIndex))));
+}
+async function openReviewInbox(){
+  if(busy||!pageItems.length)return;await saveSelected();if(busy)return;setBusy(true);
+  try{const report=await api('/api/review',{method:'POST',body:{session_ids:pageItems.map(p=>p.id)}});reviewRows=report.items;renderReviewInbox();$('reviewDialog').showModal();}finally{setBusy(false);}
+}
+async function openReviewItem(index){
+  const row=reviewRows[index];if(!row||busy)return;await saveSelected();if(busy)return;
+  $('reviewDialog').close();await navigateSession(row.session_id);await choose(row.region_id);
 }
 function updateVoicePreview(){
   for(const kind of ['personality','nsfw']){
@@ -152,8 +184,10 @@ function updateColorPreview(){
 function renderEditor() {
   const r=selected();
   if(!r) { $('regionEditor').innerHTML='<p class="placeholder">말풍선을 선택하면 원문과 번역문을<br>확인하고 다듬을 수 있습니다.</p>';return; }
-  $('regionEditor').innerHTML=`<div class="editor-title"><span>말풍선 ${r.number}</span><button id="deleteRegion">영역 삭제</button></div>
-    <p class="region-meta">${r.manual?'직접 추가':r.detection_source==='negative_text'?'흰 글자 보완 감지':r.detection_source==='color_text'?'색상 글자 보완 감지':r.detection_source==='sparse_text'?'독립 세로 글자 보완 감지':r.detection_source==='enclosed_text'?'닫힌 영역 · 글자 구조 확인':r.detection_source==='combined_text'?'부분 겹침 통합':`감지 신뢰도 ${Math.round(r.confidence*100)}%`} · ${r.refined?'경계 보정됨':'마스크 확인 권장'} · 글자 ${r.ink_pixels.toLocaleString()}px</p>
+  $('regionEditor').innerHTML=`<div class="editor-title"><span>말풍선 ${r.number}${r.locked?' · 잠금':''}</span><button id="deleteRegion">영역 삭제</button></div>
+    <p class="region-meta">${r.manual?'직접 추가':r.detection_source==='negative_text'?'흰 글자 보완 감지':r.detection_source==='color_text'?'색상 글자 보완 감지':['dark_text','light_text'].includes(r.detection_source)?'본문 글자 보완 감지':r.detection_source==='outlined_text'?'테두리 글자 보완 감지':r.detection_source==='sparse_text'?'독립 세로 글자 보완 감지':r.detection_source==='enclosed_text'?'닫힌 영역 · 글자 구조 확인':r.detection_source==='combined_text'?'부분 겹침 통합':`감지 신뢰도 ${Math.round(r.confidence*100)}%`} · ${r.refined?'경계 보정됨':'마스크 확인 권장'} · 글자 ${r.ink_pixels.toLocaleString()}px</p>
+    <div class="editor-actions"><button id="toggleRegionLock">${r.locked?'잠금 해제':'수정 완료 · 잠금'}</button><button id="reviewRegion">${r.review?.acknowledged?'검수 확인 취소':'검수 확인'}</button></div>
+    <div id="regionReviewArea" class="region-review">${(r.review?.issues||[]).map(issue=>`<p>${r.review.acknowledged?'확인함 · ':''}${escapeHtml(issue.message)}</p>`).join('')}</div>
     <img class="crop-preview" src="${r.crop_url}" alt="선택한 말풍선 원본">
     <label class="check"><input id="regionEnabled" type="checkbox" ${r.enabled?'checked':''}> 이 말풍선 번역에 포함</label>
     <label for="textKind">글자 종류</label><select id="textKind"><option value="auto" ${!r.text_kind||r.text_kind==='auto'?'selected':''}>자동 판별</option><option value="dialogue" ${r.text_kind==='dialogue'?'selected':''}>대사 · 효과음 후보여도 번역</option><option value="effect" ${r.text_kind==='effect'?'selected':''}>효과음 · 제외 설정 적용</option></select>
@@ -169,7 +203,7 @@ function renderEditor() {
       <label for="regionPersonality">성격</label><select id="regionPersonality">${voiceOptions('personality',r.personality_id||'',true)}</select>
       <label for="regionNsfw">NSFW 성향</label><select id="regionNsfw">${voiceOptions('nsfw',r.nsfw_id||'',true)}</select>
       <p class="help">성향 변경을 저장한 뒤 이 대사 재번역으로 적용하세요.</p></details>
-    <div class="editor-actions"><button id="ocrRegion">OCR 다시 읽기</button><button id="translateRegion">이 대사 재번역</button></div>
+    <button id="compareOcr">PP-OCRv6 · MangaOCR 비교</button><p class="help">두 결과를 비교한 후 원문을 선택합니다. 비교만으로 기존 원문이나 번역을 교체하지 않습니다. v6는 상단 OCR 설정을 따르며 MangaOCR 선택 중에는 v6 CPU와 비교합니다.</p>${ocrComparisonHtml(r)}<div class="editor-actions"><button id="ocrRegion">OCR 다시 읽기</button><button id="translateRegion">이 대사 재번역</button></div>
     <div class="editor-actions"><button id="undoMask">되돌리기 (Ctrl+Z)</button></div>
     <div class="editor-actions"><button id="rebuildInk" title="원본의 배경·글자 명암에 맞춰 마스크를 다시 계산합니다. 직접 칠한 마스크도 교체되며 Ctrl+Z로 복구할 수 있습니다.">글자 마스크 다시 계산</button></div>
     <label for="inpaintMethod">글자 지우기 방식</label><select id="inpaintMethod"><option value="auto" ${!r.inpaint_method||r.inpaint_method==='auto'?'selected':''}>자동 · 단색 배경 우선</option><option value="background" ${r.inpaint_method==='background'?'selected':''}>배경색으로 깔끔하게 지우기 · 단색용</option><option value="telea" ${r.inpaint_method==='telea'?'selected':''}>주변 픽셀 보간 · 빠름</option><option value="lama" ${r.inpaint_method==='lama'?'selected':''}>Generative Fill · LaMa AI 채우기</option></select>
@@ -235,6 +269,10 @@ function renderEditor() {
     finally{setBusy(false);}
   });
   $('deleteRegion').onclick=()=>guard(deleteSelected);
+  $('toggleRegionLock').onclick=()=>guard(toggleRegionLock);
+  $('reviewRegion').onclick=()=>guard(toggleReviewAcknowledgement);
+  $('compareOcr').onclick=()=>guard(()=>startJob('compare_ocr',{region_ids:[r.id]}));
+  $('regionEditor').querySelectorAll('[data-ocr-choice]').forEach(button=>button.onclick=()=>guard(()=>applyOcrChoice(button.dataset.ocrChoice)));
   updateControls();
 }
 async function saveSelected() {
@@ -273,6 +311,8 @@ async function runAutoSave(){
     const warning=selected()?.warning||'';
     if($('regionWarning')){$('regionWarning').textContent=warning;$('regionWarning').hidden=!warning;}
     if($('exclusionNotice')){$('exclusionNotice').textContent=selected()?.exclusion_reason||'';$('exclusionNotice').hidden=!selected()?.translation_excluded;}
+    if($('regionReviewArea'))$('regionReviewArea').innerHTML=(selected()?.review?.issues||[]).map(issue=>`<p>${selected()?.review?.acknowledged?'확인함 · ':''}${escapeHtml(issue.message)}</p>`).join('');
+    if($('reviewRegion'))$('reviewRegion').textContent=selected()?.review?.acknowledged?'검수 확인 취소':'검수 확인';
     if($('translationStaleNotice'))$('translationStaleNotice').hidden=!selected()?.translation_stale;
     if($('confirmTranslation'))$('confirmTranslation').hidden=!selected()?.translation_stale;
     $('saveRegion').textContent=dirty?'수정 저장 · 저장하지 않은 변경':next.output_revision===next.revision?'저장됨 · 이미지 최신 상태':'저장됨 · 미리보기 갱신 필요';
@@ -351,6 +391,7 @@ canvas.addEventListener('pointerdown',async event=>{
   const hit=hitRegion(point(event));
   if(tool==='select') {if(hit)guard(()=>choose(hit.id));else notify('감지된 영역이 없습니다. 영역 추가로 직접 지정할 수 있습니다.');return;}
   if((tool==='paint'||tool==='erase')&&hit&&hit.id!==selectedId){guard(()=>choose(hit.id));return;}
+  if((tool==='paint'||tool==='erase')&&selected()?.locked){notify('잠금을 해제한 뒤 마스크를 수정하세요.');return;}
   if((tool==='paint'||tool==='erase')&&!selected()){notify('수정할 말풍선을 먼저 선택하세요.');return;}
   if(view==='output'||view==='original'){view='bubble';setActiveView();await refreshMask();}
   canvas.setPointerCapture(event.pointerId);const p=point(event);gesture={start:p,last:p,points:[p]};draw();
@@ -475,6 +516,7 @@ async function undoEdit(){
 }
 async function deleteSelected(){
   if(busy||!selected())return;
+  if(selected().locked)throw Error('잠금을 해제한 뒤 삭제하세요.');
   await saveSelected();if(busy||!selected())return;const id=selectedId;setBusy(true);
   try{await acceptState(await api(`/api/sessions/${state.id}/regions/${id}`,{method:'DELETE'}));await refreshPages();notify('선택한 말풍선을 삭제했습니다. Ctrl+Z로 복구할 수 있습니다.',true);}
   finally{setBusy(false);}
@@ -588,6 +630,7 @@ $('cancelJobButton').onclick=()=>guard(async()=>{
   catch(error){cancelRequested=false;updateControls();throw error;}
 });
 $('batchTranslateButton').onclick=()=>guard(startBatch);
+$('reviewInboxButton').onclick=()=>guard(openReviewInbox);$('closeReviewDialog').onclick=()=>$('reviewDialog').close();$('showAcknowledgedReview').onchange=renderReviewInbox;
 $('downloadAllButton').onclick=()=>guard(downloadAll);
 $('saveToFolderButton').onclick=()=>guard(()=>exportToPath('folder'));
 $('saveToZipButton').onclick=()=>guard(()=>exportToPath('zip'));

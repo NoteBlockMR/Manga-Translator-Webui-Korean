@@ -122,11 +122,11 @@ def run(args, source, output, checkpoint, files):
     analysis_key = fingerprint([args.size, args.confidence, not args.no_tiles, config.BUBBLE_REVISION,
                                 config.OCR_REVISION, config.TEXT_REVISION, not args.no_negative_text, args.separate_vertical_lines,
                                 getattr(args, 'tile_size', 768), getattr(args, 'analysis_profile', 'original'),
-                                getattr(args, 'ocr_engine', 'manga_ocr'), 'ocr-lines-v11'])
+                                getattr(args, 'ocr_engine', 'manga_ocr'), 'review-layout-v12'])
     voice_prompts.instructions(args.personality_id, args.nsfw_id)
     translation_key = fingerprint([model, glossary, args.style, args.tone, args.context_note, not args.include_effects,
                                    args.personality_id, args.nsfw_id, voice_prompts.DATA, args.explain_effects, 'reader-colors-v2'])
-    render_key = fingerprint(['source-orientation-vertical-ltr-v1'])
+    render_key = fingerprint(['balanced-visible-center-v2'])
     storage.DATA = checkpoint / 'projects'
     storage.DATA.mkdir(exist_ok=True)
     analyzed, completed, errors, warnings_list = 0, 0, [], []
@@ -144,11 +144,15 @@ def run(args, source, output, checkpoint, files):
                 raise ValueError('이미지는 40MB 이하여야 합니다.')
             digest = hashlib.sha256(raw).hexdigest()
             entry = manifest['pages'].get(relative)
-            if args.force or not entry or entry.get('sha256') != digest or entry.get('analysis_key') != analysis_key:
+            if not entry or entry.get('sha256') != digest:
                 state = storage.create(open_image(io.BytesIO(raw)), path.name)
                 entry = {'session_id': state['id'], 'sha256': digest, 'analysis_key': analysis_key,
                          'detected': False, 'analyzed': False, 'translation_key': translation_key}
                 manifest['pages'][relative] = entry
+                write_json(manifest_path, manifest)
+            elif args.force or entry.get('analysis_key') != analysis_key:
+                entry.update(analysis_key=analysis_key, detected=False, analyzed=False)
+                entry.pop('render_key', None)
                 write_json(manifest_path, manifest)
             state = storage.load(entry['session_id'])
             if 'exclude_effects' not in state or state['exclude_effects'] != (not args.include_effects or args.explain_effects):
@@ -164,20 +168,19 @@ def run(args, source, output, checkpoint, files):
                                            negative_text=not args.no_negative_text,
                                            separate_vertical_lines=args.separate_vertical_lines,
                                            tile_size=getattr(args, 'tile_size', 768), analysis_profile=getattr(args, 'analysis_profile', 'original'))
-                state['regions'] = []
-                for candidate in candidates:
-                    storage.add_region(state, **candidate)
-                state['regions'] = reading_order(state['regions'])
+                storage.snapshot_edit(state, label='폴더 말풍선 재분석 · 잠금 유지')
+                storage.replace_detected(state, candidates)
                 state['analysis_complete'] = True
                 state['analysis_options'] = {'separate_vertical_lines': args.separate_vertical_lines}
                 state['revision'] += 1
                 storage.save(state)
                 entry['detected'] = True
                 write_json(manifest_path, manifest)
+            storage.prune_empty_auto_regions(state)
             storage.refresh_duplicate_flags(state)
             if not entry['analyzed']:
                 for number, region in enumerate(state['regions'], 1):
-                    if region.get('batch_ocr_done') or region.get('duplicate_of'):
+                    if region.get('locked') or region.get('batch_ocr_done') or region.get('duplicate_of'):
                         continue
                     engine = getattr(args, 'ocr_engine', 'manga_ocr')
                     groups = storage.ocr_crop_groups(state, region, engine)
@@ -198,6 +201,8 @@ def run(args, source, output, checkpoint, files):
                 if entry.get('translation_key') != translation_key:
                     storage.snapshot_edit(state, label='번역 모델 변경')
                     for region in state['regions']:
+                        if region.get('locked'):
+                            continue
                         region['translation'] = ''
                         region['effect_note'] = ''
                     state['revision'] += 1
@@ -206,7 +211,7 @@ def run(args, source, output, checkpoint, files):
                     write_json(manifest_path, manifest)
                 models.unload()
                 for number, region in enumerate(state['regions'], 1):
-                    if not region['enabled'] or is_excluded(state, region) or not region['source'].strip() or (region['translation'].strip() and not storage.translation_is_stale(region)):
+                    if region.get('locked') or not region['enabled'] or is_excluded(state, region) or not region['source'].strip() or (region['translation'].strip() and not storage.translation_is_stale(region)):
                         continue
                     context = pipeline.region_context(state, region, args.context_note, previous_context, args.separate_vertical_lines)
                     text = translation.translate(region['source'], model, context, glossary, args.style, args.tone,
@@ -218,13 +223,13 @@ def run(args, source, output, checkpoint, files):
                     print(f'  번역 {number}/{len(state["regions"])}: {region["translation"]}', flush=True)
                 if args.explain_effects:
                     for region in state['regions']:
-                        if region['enabled'] and is_effect(region) and region['source'].strip() and not region.get('effect_note', '').strip():
+                        if not region.get('locked') and region['enabled'] and is_effect(region) and region['source'].strip() and not region.get('effect_note', '').strip():
                             region['effect_note'] = translation.explain_effect(region['source'], model)
                             state['revision'] += 1
                             storage.save(state)
                 phase = 'render'
                 if args.inpaint_method is not None:
-                    changed = [r for r in state['regions'] if r.get('inpaint_method', 'telea') != args.inpaint_method]
+                    changed = [r for r in state['regions'] if not r.get('locked') and r.get('inpaint_method', 'telea') != args.inpaint_method]
                     if changed:
                         storage.snapshot_edit(state, label='글자 지우기 방식 변경')
                         for region in changed:

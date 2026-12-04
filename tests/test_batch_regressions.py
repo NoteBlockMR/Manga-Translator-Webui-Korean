@@ -254,3 +254,31 @@ def test_ocr_padding_cannot_reintroduce_neighbor_column(tmp_path,monkeypatch):
     crop=np.array(storage.ocr_crop(state,region))
     assert np.any(crop==0)
     assert np.all(crop[:,-2:]==255)
+
+
+def test_cli_forced_reanalysis_keeps_locked_edits_and_session(tmp_path, monkeypatch):
+    source=tmp_path/'input';source.mkdir()
+    image=Image.new('RGB',(240,320),'white')
+    from PIL import ImageDraw
+    ImageDraw.Draw(image).text((80,120),'ABC',fill='black');image.save(source/'000.png')
+    monkeypatch.setattr(storage,'DATA',tmp_path/'unused')
+    monkeypatch.setattr(batch.translation,'available_models',lambda:{'connected':True,'models':['stub'],'preferred':'stub'})
+    monkeypatch.setattr(batch.models,'detect',lambda *a,**k:[{'bbox':[30,40,210,280],'bubble':np.full((240,180),255,np.uint8)}])
+    calls=[]
+    monkeypatch.setattr(batch.models,'ocr',lambda *a:calls.append(True) or '明日は晴れです。')
+    monkeypatch.setattr(batch.models,'unload',lambda:None)
+    monkeypatch.setattr(batch.translation,'translate',lambda *a,**k:'보관할 번역')
+    args=SimpleNamespace(source=source,output=tmp_path/'output',model='stub',analyze_only=False,glossary=None,size=1024,confidence=.3,
+        no_tiles=False,no_negative_text=False,personality_id='',nsfw_id='',style='',tone='preserve',context_note='',include_effects=False,
+        explain_effects=False,force=False,inpaint_method=None,separate_vertical_lines=False)
+    assert batch.process(args)==0
+    manifest=args.output/'_work/progress.json';sid=json.loads(manifest.read_text(encoding='utf-8'))['pages']['000.png']['session_id']
+    project=args.output/'_work/projects'/sid/'project.json';saved=json.loads(project.read_text(encoding='utf-8'))
+    rid=saved['regions'][0]['id'];saved['regions'][0].update(locked=True,locked_exclusion='',locked_page_font='')
+    project.write_text(json.dumps(saved,ensure_ascii=False),encoding='utf-8')
+    args.force=True
+    assert batch.process(args)==0
+    after=json.loads(project.read_text(encoding='utf-8'))
+    assert len(after['regions'])==1 and after['regions'][0]['id']==rid
+    assert after['regions'][0]['translation']=='보관할 번역' and len(calls)==1
+    assert json.loads(manifest.read_text(encoding='utf-8'))['pages']['000.png']['session_id']==sid

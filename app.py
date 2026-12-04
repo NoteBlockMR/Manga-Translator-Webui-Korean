@@ -27,8 +27,9 @@ from manga_translator.geometry import reading_order, refine_bubble, safe_mask
 from manga_translator.cancellation import CancelToken, JobCancelled
 from manga_translator.effects import is_excluded, is_effect
 from manga_translator import voice_prompts, comic_archives, exporting
+from manga_translator import review
 
-app = FastAPI(title='만화 번역툴', version='0.6.8')
+app = FastAPI(title='만화 번역툴', version='0.6.9')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -295,6 +296,8 @@ def edit_region(session_id: str, region_id: str, edit: RegionEdit, render: bool 
         region = region_by_id(state, region_id)
         changes = edit.model_dump(exclude_none=True)
         confirm_translation = changes.pop('confirm_translation', False)
+        if region.get('locked') and (confirm_translation or any(region.get(key) != value for key, value in changes.items())):
+            raise HTTPException(409, '잠긴 영역입니다. 잠금을 해제한 뒤 수정하세요.')
         for kind in ('personality', 'nsfw'):
             if kind + '_id' in changes:
                 try:
@@ -349,7 +352,9 @@ def delete_region(session_id: str, region_id: str):
     with storage.STATE_LOCK:
         assert_idle(session_id)
         state = storage.load(session_id)
-        region_by_id(state, region_id)
+        region = region_by_id(state, region_id)
+        if region.get('locked'):
+            raise HTTPException(409, '잠긴 영역은 삭제할 수 없습니다. 먼저 잠금을 해제하세요.')
         storage.snapshot_edit(state, label='말풍선 삭제')
         state['regions'] = [r for r in state['regions'] if r['id'] != region_id]
         state['revision'] += 1
@@ -405,6 +410,8 @@ def paint_mask(session_id: str, region_id: str, stroke: Stroke):
         state = storage.load(session_id)
         region = region_by_id(state, region_id)
         current = storage.mask(state, region, stroke.kind)
+        if region.get('locked'):
+            raise HTTPException(409, '잠긴 영역의 마스크는 수정할 수 없습니다.')
         storage.snapshot_edit(state, region, '마스크 수정')
         storage.snapshot_masks(state, region)
         x1, y1, *_ = region['bbox']
@@ -432,6 +439,8 @@ def undo_mask(session_id: str, region_id: str):
         assert_idle(session_id)
         state = storage.load(session_id)
         region = region_by_id(state, region_id)
+        if region.get('locked'):
+            raise HTTPException(409, '잠긴 영역의 마스크는 변경할 수 없습니다.')
         if not storage.undo_masks(state, region):
             raise HTTPException(409, '되돌릴 마스크 수정이 없습니다.')
         state['revision'] += 1
@@ -445,6 +454,8 @@ def rebuild_ink(session_id: str, region_id: str):
         assert_idle(session_id)
         state = storage.load(session_id)
         region = region_by_id(state, region_id)
+        if region.get('locked'):
+            raise HTTPException(409, '잠긴 영역의 마스크는 다시 계산할 수 없습니다.')
         storage.snapshot_edit(state, region, '글자 마스크 다시 계산')
         storage.refresh_ink(state, region)
         state['revision'] += 1
@@ -472,7 +483,7 @@ def apply_text_style(session_id: str, edit: ApplyTextStyle):
         if edit.region_ids is not None:
             for region_id in edit.region_ids:
                 region_by_id(state, region_id)
-        targets = [region for region in state['regions'] if edit.region_ids is None or region['id'] in edit.region_ids]
+        targets = [region for region in state['regions'] if not region.get('locked') and (edit.region_ids is None or region['id'] in edit.region_ids)]
         changes = edit.model_dump(exclude={'region_ids'})
         if any(any(region.get(key) != value for key, value in changes.items()) for region in targets):
             storage.snapshot_edit(state, label='글자색 변경')
@@ -498,7 +509,7 @@ def apply_layout(session_id: str, edit: LayoutEdit):
         if edit.region_ids is not None:
             for region_id in edit.region_ids:
                 region_by_id(state, region_id)
-        targets = [r for r in state['regions'] if edit.region_ids is None or r['id'] in edit.region_ids]
+        targets = [r for r in state['regions'] if not r.get('locked') and (edit.region_ids is None or r['id'] in edit.region_ids)]
         if state.get('default_writing_mode', 'auto') != edit.writing_mode or any(r.get('writing_mode', 'auto') != edit.writing_mode for r in targets):
             storage.snapshot_edit(state, label='가로·세로 출력 방향 변경')
             for region in targets:
@@ -565,7 +576,7 @@ def run_job(job_id, request):
 
 @app.post('/api/sessions/{session_id}/jobs')
 def start_job(session_id: str, request: JobRequest):
-    if request.action not in ('analyze', 'ocr', 'translate', 'render', 'full', 'effects'):
+    if request.action not in ('analyze', 'ocr', 'translate', 'render', 'full', 'effects', 'compare_ocr'):
         raise HTTPException(400, '지원하지 않는 작업입니다.')
     if request.action in ('full', 'translate', 'effects') and not request.model.strip():
         raise HTTPException(400, 'Ollama 번역 모델을 선택해 주세요.')
@@ -654,6 +665,103 @@ def start_batch(request: BatchRequest):
 
 class PageList(BaseModel):
     session_ids: list[str] = Field(min_length=1, max_length=5000)
+
+
+@app.post('/api/review')
+def review_pages(request: PageList):
+    rows = []
+    with storage.STATE_LOCK:
+        for sid in dict.fromkeys(request.session_ids):
+            state = storage.load(sid)
+            number = 0
+            for region in state['regions']:
+                if region.get('duplicate_of'):
+                    continue
+                number += 1
+                status = storage.review_status(state, region)
+                if status['issues']:
+                    rows.append(dict(session_id=sid, filename=state['filename'], region_id=region['id'], number=number,
+                                     source=region['source'], translation=region['translation'], locked=region.get('locked', False), **status))
+    return {'items': rows, 'pending': sum(r['pending'] for r in rows), 'acknowledged': sum(r['acknowledged'] for r in rows)}
+
+
+class RegionLock(BaseModel):
+    locked: bool
+
+
+@app.post('/api/sessions/{session_id}/regions/{region_id}/lock')
+def lock_region(session_id: str, region_id: str, edit: RegionLock):
+    with storage.STATE_LOCK:
+        assert_idle(session_id)
+        state = storage.load(session_id)
+        region = region_by_id(state, region_id)
+        if bool(region.get('locked')) != edit.locked:
+            from manga_translator.effects import exclusion_reason
+            before_exclusion = exclusion_reason(state, region)
+            before_font = region.get('font_id') or (region.get('locked_page_font', '') if region.get('locked') else state.get('font_id', ''))
+            storage.snapshot_edit(state, label='영역 잠금' if edit.locked else '영역 잠금 해제')
+            if edit.locked:
+                region['locked_exclusion'] = exclusion_reason(state, region)
+                region['locked_page_font'] = state.get('font_id', '')
+                region['locked'] = True
+            else:
+                region['locked'] = False
+                region.pop('locked_exclusion', None)
+            after_font = region.get('font_id') or (region.get('locked_page_font', '') if region.get('locked') else state.get('font_id', ''))
+            if before_font != after_font or before_exclusion != exclusion_reason(state, region):
+                state['revision'] += 1
+                storage.save(state)
+                render_without_ai(state)
+            else:
+                storage.metadata_changed(state)
+        return storage.public(state)
+
+
+class ReviewAcknowledgement(BaseModel):
+    acknowledged: bool
+
+
+@app.post('/api/sessions/{session_id}/regions/{region_id}/review')
+def acknowledge_review(session_id: str, region_id: str, edit: ReviewAcknowledgement):
+    with storage.STATE_LOCK:
+        assert_idle(session_id)
+        state = storage.load(session_id)
+        region = region_by_id(state, region_id)
+        storage.snapshot_edit(state, label='검수 확인 상태 변경')
+        if edit.acknowledged:
+            region['review_ack'] = review.fingerprint(region, storage.mask_digest(state, region), storage.review_status(state, region)['issues'])
+        else:
+            region.pop('review_ack', None)
+        storage.metadata_changed(state)
+        return storage.public(state)
+
+
+class OCRChoice(BaseModel):
+    engine: Literal['ppocr_v6', 'ppocr_v6_gpu', 'manga_ocr']
+
+
+@app.post('/api/sessions/{session_id}/regions/{region_id}/ocr-choice')
+def choose_ocr_result(session_id: str, region_id: str, edit: OCRChoice):
+    with storage.STATE_LOCK:
+        assert_idle(session_id)
+        state = storage.load(session_id)
+        region = region_by_id(state, region_id)
+        if region.get('locked'):
+            raise HTTPException(409, '잠금을 해제한 뒤 OCR 원문을 적용하세요.')
+        comparison = region.get('ocr_comparison') or {}
+        if comparison.get('input_key') != review.comparison_key(region, storage.mask_digest(state, region)):
+            raise HTTPException(409, '이미지 마스크나 설정이 바뀌었습니다. OCR 비교를 다시 실행하세요.')
+        result = next((r for r in comparison.get('results', []) if r['engine'] == edit.engine), None)
+        if not result or result.get('error') or not result.get('text', '').strip():
+            raise HTTPException(400, '적용할 수 있는 OCR 결과가 없습니다.')
+        storage.snapshot_edit(state, label='비교한 OCR 원문 적용')
+        storage.set_source(region, result['text'])
+        region['ocr_engine'] = edit.engine
+        comparison['accepted_engine'] = edit.engine
+        state['revision'] += 1
+        storage.save(state)
+        render_without_ai(state)
+        return storage.public(state)
 
 
 class ExportPicker(BaseModel):

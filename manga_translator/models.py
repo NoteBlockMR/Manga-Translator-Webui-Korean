@@ -9,7 +9,7 @@ from PIL import Image
 from . import config
 from .geometry import refine_bubble, has_bubble_interior
 from . import inpainting
-from .text_evidence import has_text_layout
+from .text_evidence import has_text_layout, repeated_outline_boxes
 from .text_regions import group_lines, reconcile_balloons, deduplicate_regions
 from .ocr_cleanup import normalize_japanese_ocr
 from .color_text import detect_color_text, combine_color_regions
@@ -117,8 +117,23 @@ def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args
         if negative_text:
             outlined = detect_outlined_vertical(rgb, lines)
             regions = combine_color_regions(regions, outlined)
-        regions = combine_color_regions(regions, detect_dark_text(rgb))
-        return deduplicate_regions(merge_detections(combine_color_regions(regions,detect_color_text(rgb)), rgb))
+        regions = combine_color_regions(regions, detect_dark_text(rgb), rgb)
+        if negative_text and np.mean(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY) < 96) >= .6:
+            regions = combine_color_regions(regions, detect_dark_text(rgb, light=True), rgb)
+        candidates = deduplicate_regions(merge_detections(combine_color_regions(regions,detect_color_text(rgb),rgb), rgb))
+        # A text-detector score alone must not create a blank region. This also
+        # checks recovered/fallback candidates, which bypass balloon filtering.
+        from .storage import automatic_ink, limit_text_ink
+        verified = []
+        for region in candidates:
+            x, y, r, b = region['bbox']
+            ink = region.get('ink_override')
+            if ink is None:
+                ink = limit_text_ink(automatic_ink(rgb[y:b, x:r], region['bubble'], region), region)
+            from .geometry import normalized_gray
+            if np.count_nonzero(ink) >= 8 and not repeated_outline_boxes(normalized_gray(rgb[y:b, x:r], region['bubble']) < 180):
+                verified.append(region)
+        return verified
 
 
 def _box_overlap(a,b):

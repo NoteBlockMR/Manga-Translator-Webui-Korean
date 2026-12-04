@@ -37,5 +37,8 @@ def test_resized_detector_coordinates_are_mapped_back_to_original_pixels(monkeyp
         box = SimpleNamespace(xyxy=np.array([[17., 17., 34., 170.]]), conf=np.array(.95))
         return [SimpleNamespace(boxes=[box])]
     monkeypatch.setattr(models, '_text_detector', SimpleNamespace(predict=predict))
-    result = models.detect(Image.new('RGB', (100, 240), 'white'), analysis_profile='jpg_light')
+    image = Image.new('RGB', (100, 240), 'white')
+    # Real glyph pixels are required now; a white detector box is rejected.
+    ImageDraw.Draw(image).text((22, 30), 'ABC', fill='black')
+    result = models.detect(image, analysis_profile='jpg_light')
     assert len(result) == 1 and result[0]['text_bbox'] == [20, 20, 40, 200]

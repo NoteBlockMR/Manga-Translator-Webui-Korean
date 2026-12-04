@@ -54,3 +54,28 @@ def test_detection_stage_merges_partial_views_including_both_unique_ends(tmp_pat
     assert len(result) == 1 and result[0]['bbox'] == [10, 5, 200, 450]
     assert result[0]['ink_override'][20, 145] > 0
     assert result[0]['ink_override'][395, 70] > 0
+
+
+def test_hinted_and_model_candidates_union_without_losing_unique_pixels(tmp_path, monkeypatch):
+    _, specs, image = l_shape(tmp_path, monkeypatch)
+    specs[0]['text_color_hint'] = [20, 20, 20]
+    result = merge_detections(specs, np.array(image))
+    assert len(result) == 1
+    assert result[0]['text_color_hint'] == [20, 20, 20]
+    assert result[0]['ink_override'][20, 145] > 0
+    assert result[0]['ink_override'][395, 70] > 0
+
+
+def test_different_colours_do_not_union_even_when_masks_overlap(tmp_path, monkeypatch):
+    _, specs, image = l_shape(tmp_path, monkeypatch)
+    specs[0]['text_color_hint'] = [255, 50, 100]
+    specs[1]['text_color_hint'] = [20, 20, 20]
+    assert len(merge_detections(specs, np.array(image))) == 2
+
+
+def test_unhinted_bridge_cannot_join_distinct_ink_groups():
+    from manga_translator.overlap import groups
+    regions = [{'bbox': [0, 0, 20, 50], 'text_color_hint': hint} for hint in
+               ([20, 20, 20], None, [255, 50, 100])]
+    masks = [np.full((50, 20), 255, np.uint8) for _ in regions]
+    assert groups(regions, masks) == [[0, 1]]

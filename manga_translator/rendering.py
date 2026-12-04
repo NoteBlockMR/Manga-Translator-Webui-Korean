@@ -52,6 +52,54 @@ def wrap_text(text, font, width):
     return lines
 
 
+def center_text_layer(layer, safe):
+    """Center visible glyph bounds in the main balloon body, avoiding its tail."""
+    bounds = layer.getbbox()
+    if bounds is None:
+        return layer
+    x, y, r, b = bounds
+    width, height = r-x, b-y
+    binary = (safe > 0).astype(np.uint8)
+    if width > binary.shape[1] or height > binary.shape[0]:
+        return layer
+    distance = cv2.distanceTransform(binary, cv2.DIST_L2, 5)
+    core = (distance >= distance.max()*.5).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(core, 8)
+    if count <= 1:
+        return layer
+    main = 1+int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    yy, xx = np.nonzero(labels == main)
+    cx, cy = float(np.median(xx)), float(np.median(yy))
+    integral = cv2.integral(binary)
+    sums = integral[height:, width:]-integral[:-height, width:]-integral[height:, :-width]+integral[:-height, :-width]
+    ys, xs = np.nonzero(sums == width*height)
+    if not len(xs):
+        return layer
+    costs = (xs+(width-1)/2-cx)**2+(ys+(height-1)/2-cy)**2
+    index = int(np.argmin(costs))
+    centered = Image.new('RGBA', layer.size)
+    centered.paste(layer.crop(bounds), (int(xs[index]), int(ys[index])))
+    return centered
+
+
+def vertical_lines(text, rows):
+    """Balance column lengths while preserving every syllable and its order."""
+    lines = []
+    for paragraph in text.split('\n'):
+        chars = paragraph.replace(' ', '\u3000')
+        if not chars:
+            lines.append('')
+            continue
+        count = (len(chars)+rows-1)//rows
+        size, extra = divmod(len(chars), count)
+        start = 0
+        for column in range(count):
+            end = start+size+(column < extra)
+            lines.append(chars[start:end])
+            start = end
+    return lines
+
+
 def apply_text_fill(rgba, mode, start, end, direction):
     """Color only glyph pixels, with interpolation across the full text block."""
     if mode == 'auto':
@@ -161,10 +209,7 @@ def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
             rows = int(height // line_height)
             if rows < 1:
                 continue
-            lines = []
-            for paragraph in text.split('\n'):
-                chars = paragraph.replace(' ', '\u3000')
-                lines.extend([chars[i:i+rows] for i in range(0, len(chars), rows)] or [''])
+            lines = vertical_lines(text, rows)
             fits = len(lines)*line_height <= width and all(font.getlength(char) <= line_height for char in text)
         else:
             lines = wrap_text(text, font, width)
@@ -193,6 +238,7 @@ def compose_region(rgb, bubble, ink, text, margin=3, max_font=42, font_id='',
         for index, line in enumerate(lines):
             left = x1 + (x2-x1-font.getlength(line)) / 2
             draw.text((left, top + index*line_height), line, font=font, fill=foreground)
+    layer = center_text_layer(layer, safe)
     style = source_colors(reference, bubble, ink, polarity) if text_fill == 'auto' else None
     rgba = apply_source_colors(np.array(layer), style) if style else apply_text_fill(np.array(layer), text_fill, color_start, color_end, gradient_direction)
     alpha = rgba[:, :, 3].astype(np.float32) / 255

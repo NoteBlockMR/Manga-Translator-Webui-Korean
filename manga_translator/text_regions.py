@@ -80,10 +80,23 @@ def sparse_vertical_lines(lines, rgb):
     result=list(lines)
     for column in columns:
         x,y,r,b=column['bbox']
-        if any(max(0,min(r,a['bbox'][2])-max(x,a['bbox'][0]))*max(0,min(b,a['bbox'][3])-max(y,a['bbox'][1]))/max(1,(r-x)*(b-y))>=.8 for a in lines):continue
         x1,y1,x2,y2=max(0,x-4),max(0,y-4),min(width,r+4),min(height,b+4)
         patch=rgb[y1:y2,x1:x2]
         if not has_text_layout(patch,np.full(patch.shape[:2],255,np.uint8)):continue
+        covered = [a for a in result if a['bbox'][0] <= x and a['bbox'][1] <= y and a['bbox'][2] >= r and a['bbox'][3] >= b and
+                   a['bbox'][2]-a['bbox'][0] <= (r-x)*3]
+        if covered:
+            for a in covered:
+                if a['confidence'] < .82:
+                    a['detection_source'] = 'sparse_text'
+            continue
+        # Replace partial views of this column, rather than adding a second
+        # overlapping block or letting an 80%-covered box suppress its ends.
+        matched = [a for a in result if a['bbox'][3]-a['bbox'][1] > (a['bbox'][2]-a['bbox'][0])*1.5 and
+                   a['bbox'][2]-a['bbox'][0] <= (r-x)*3 and
+                   min(r,a['bbox'][2])-max(x,a['bbox'][0]) >= min(r-x,a['bbox'][2]-a['bbox'][0])*.7 and
+                   min(b,a['bbox'][3])-max(y,a['bbox'][1]) >= min(b-y,a['bbox'][3]-a['bbox'][1])*.5]
+        result = [a for a in result if not any(a is item for item in matched)]
         result.append({**column,'detection_source':'sparse_text'})
     return result
 

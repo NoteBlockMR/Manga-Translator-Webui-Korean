@@ -48,8 +48,10 @@ def horizontalize(image):
     for top, bottom in merged:
         _, xs = np.nonzero(gray[top:bottom] < 180)
         left, right = int(xs.min()), int(xs.max())+1
-        cell = Image.new('RGB', (max(right-left, bottom-top)+6, height), 'white')
-        cell.paste(image.crop((left, top, right, bottom)), ((cell.width-right+left)//2, (height-bottom+top)//2))
+        # Japanese small kana still have a full-width advance. Shrinking their
+        # cell can make っ look like a normal つ to the recognition model.
+        cell = Image.new('RGB', (height, height), 'white')
+        cell.paste(image.crop((left, top, right, bottom)), ((height-right+left)//2, height-bottom+top-3))
         cells.append(cell)
     strip = Image.new('RGB', (sum(c.width for c in cells), height), 'white')
     x = 0

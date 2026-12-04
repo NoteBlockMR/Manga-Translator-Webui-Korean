@@ -22,3 +22,5 @@
 .canvas-scroll canvas:focus-visible{outline:2px solid #8a95df;outline-offset:4px}
 @media(max-width:900px){.library{max-height:none;flex-wrap:wrap}.library .page-list{flex:1;min-height:0}.folder-import{flex-basis:100%}.folder-import .help{display:block}.folder-storage{flex-basis:100%}.folder-button{padding:10px}}
 @media(max-width:640px){.workflow{flex-wrap:wrap}.workflow button{white-space:normal}.folder-button,.upload{font-size:.8rem}.library .page-list{flex-basis:100%;max-height:70px}.tools button{font-size:.68rem;padding:7px}.font-upload{min-height:36px}}
+
+.review-dialog{width:min(760px,92vw);max-height:85vh;overflow:auto}.review-heading{display:flex;justify-content:space-between;align-items:center}.review-item{display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;margin:8px 0;padding:12px}.review-item span,.region-review{color:#995817}.review-item small{white-space:pre-wrap}.ocr-comparison{border:1px solid #ccd2e3;border-radius:10px;padding:10px;margin:10px 0}.ocr-result{padding:8px 0;border-top:1px solid #dde1eb}.ocr-result pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}.region-review p{margin:6px 0;font-size:12px}

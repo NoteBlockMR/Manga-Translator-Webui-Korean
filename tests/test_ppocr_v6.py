@@ -141,3 +141,13 @@ def test_balloon_corner_specks_do_not_widen_the_vertical_ocr_columns(tmp_path, m
     groups = storage.ocr_crop_groups(state, region, 'ppocr_v6')
     assert len(groups) == 1 and len(groups[0]) == 2
     assert max(crop.width for crop in groups[0]) < 36
+
+
+def test_small_kana_keep_a_full_width_cell_instead_of_becoming_large_kana():
+    image = Image.new('RGB', (45, 100), 'white')
+    draw = ImageDraw.Draw(image)
+    for row, char in enumerate('大っ字'):
+        draw.text((6, row*30), char, font=fixture_font(22), fill='black')
+    strip = horizontalize(image)
+    assert strip.width == strip.height*3
+    assert np.count_nonzero(np.array(strip.convert('L')) < 180) == np.count_nonzero(np.array(image.convert('L')) < 180)

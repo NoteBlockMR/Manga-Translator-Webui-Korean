@@ -4,6 +4,28 @@ import numpy as np
 from .geometry import normalized_gray, safe_mask
 
 
+def repeated_outline_boxes(binary):
+    """Reject repeated geometric window outlines, not merely repeated glyphs."""
+    pixels = (binary > 0).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(pixels, 8)
+    boxes, boxed_ink = 0, 0
+    total = int(np.count_nonzero(pixels))
+    for index in range(1, count):
+        x, y, w, h, area = map(int, stats[index])
+        if min(w, h) < 6 or area/(w*h) >= .7:
+            continue
+        component = labels[y:y+h, x:x+w] == index
+        for thickness in range(1, min(6, min(w, h)//3)+1):
+            outline = np.ones((h, w), bool)
+            outline[thickness:-thickness, thickness:-thickness] = False
+            union = np.count_nonzero(component | outline)
+            if union and np.count_nonzero(component & outline)/union >= .985:
+                boxes += 1
+                boxed_ink += area
+                break
+    return boxes >= 3 and boxed_ink >= total*.9
+
+
 def aligned_glyphs(binary, minimum=3):
     count, _, stats, centers = cv2.connectedComponentsWithStats((binary > 0).astype(np.uint8), 8)
     pieces = []
@@ -42,6 +64,8 @@ def has_text_layout(rgb, bubble, confidence=0.):
     gray = normalized_gray(rgb, bubble)
     background = float(np.percentile(gray[safe], 75))
     binary = (gray < min(180, background-35)) & safe
+    if repeated_outline_boxes(binary):
+        return False
     if not .005 <= np.count_nonzero(binary)/np.count_nonzero(safe) <= .5:
         return False
     if aligned_glyphs(binary, minimum=2):
