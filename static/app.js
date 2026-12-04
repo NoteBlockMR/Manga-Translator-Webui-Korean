@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.6.12';
+const APP_VERSION='0.6.13';
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
 let state = null, selectedId = null, view = 'bubble', tool = 'select', busy = false;
@@ -457,7 +457,7 @@ async function pollJob(id) {
         await refreshPages();
         localStorage.removeItem('manga.job');activeJob=null;cancelRequested=false;
         if(job.status==='error')throw new Error(job.message+(job.errors?.length?'\n'+job.errors.slice(0,5).map(e=>`${pageItems.find(p=>p.id===e.session_id)?.filename||e.session_id}: ${e.error}`).join('\n'):''));
-        notify(job.status==='cancelled'||job.kind==='batch'?job.message:state.regions.length?'작업을 완료했습니다. 말풍선과 대사를 확인해 주세요.':'감지된 말풍선이 없습니다. 신뢰도를 낮춰 다시 분석하거나 영역을 직접 추가하세요.',job.status!=='cancelled');
+        notify(job.status==='cancelled'||job.kind==='batch'?job.message:job.removed_regions?`${job.message}. 정상 영역은 계속 처리했습니다. 삭제는 Ctrl+Z로 되돌릴 수 있습니다.`:state.regions.length?'작업을 완료했습니다. 말풍선과 대사를 확인해 주세요.':'감지된 말풍선이 없습니다. 신뢰도를 낮춰 다시 분석하거나 영역을 직접 추가하세요.',job.status!=='cancelled');
         break;
       }
       await new Promise(resolve=>setTimeout(resolve,1000));

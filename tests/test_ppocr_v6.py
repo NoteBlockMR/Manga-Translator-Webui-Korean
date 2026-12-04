@@ -105,7 +105,7 @@ def test_gpu_batchnorm_fusion_preserves_eval_output():
     torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-6)
 
 
-def test_empty_ocr_is_an_error_and_keeps_existing_text(tmp_path, monkeypatch):
+def test_empty_ocr_removes_failed_region_and_undo_keeps_existing_text(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, 'DATA', tmp_path)
     state = storage.create(Image.new('RGB', (100, 100), 'white'), 'empty.png')
     region = storage.add_region(state, [5, 5, 95, 95], np.full((90, 90), 255, np.uint8))
@@ -114,9 +114,11 @@ def test_empty_ocr_is_an_error_and_keeps_existing_text(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, 'ocr_crop_groups', lambda *args: [[Image.new('RGB', (20, 20))]])
     monkeypatch.setattr(models, 'ocr', lambda *args, **kwargs: '')
     request = SimpleNamespace(action='ocr', ocr_engine='ppocr_v6', region_ids=None, exclude_effects=False)
-    with pytest.raises(ValueError, match='OCR로 원문'):
-        pipeline.process_page(state['id'], request, lambda *args: None)
-    saved = storage.load(state['id'])['regions'][0]
+    result=pipeline.process_page(state['id'], request, lambda *args: None)
+    assert result['regions']==[]
+    assert result['ocr_report']['removed'][0]['id']==region['id']
+    restored,_=storage.undo_edit(result)
+    saved = restored['regions'][0]
     assert saved['source'] == '既存の原文' and saved['translation'] == '보관할 번역'
 
 

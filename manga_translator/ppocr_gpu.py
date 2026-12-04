@@ -19,6 +19,10 @@ class NoTextDetected(RuntimeError):
     """The spotting precheck found no writing in an automatic OCR crop."""
 
 
+class OCRRegionError(RuntimeError):
+    """Recoverable inference failure confined to the current crop."""
+
+
 def fuse_inference_batchnorm(model):
     """Fold eval BN into Conv on CPU, avoiding Windows ROCm BN JIT errors."""
     import torch
@@ -34,6 +38,7 @@ def fuse_inference_batchnorm(model):
 class Recognizer:
     def __init__(self, worker_script='ocr_gpu_worker.py', task='ocr'):
         self.task = task
+        self.response_timeout = 120 if worker_script=='paddle_vl_worker.py' else 300
         self.ready = worker_script != 'paddle_vl_worker.py'
         python = config.ROOT/'.venv-ocr'/('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
         if not python.is_file():
@@ -84,12 +89,12 @@ class Recognizer:
                     self.runtime = status.get('runtime', {})
             self.process.stdin.write(json.dumps(payload)+'\n')
             self.process.stdin.flush()
-            deadline = time.monotonic()+300
+            deadline = time.monotonic()+getattr(self,'response_timeout',300)
             while True:
                 if cancel_token:
                     cancel_token.check()
                 if time.monotonic() > deadline:
-                    raise RuntimeError('GPU OCR 응답 시간이 초과되었습니다. data/ocr_gpu.log를 확인하세요.')
+                    raise OCRRegionError('현재 영역의 GPU OCR 응답 시간이 초과되었습니다. data/ocr_gpu.log를 확인하세요.')
                 try:
                     line = self.responses.get(timeout=.2)
                     if line is not None:
@@ -103,11 +108,13 @@ class Recognizer:
                 except queue.Empty:
                     continue
             if line is None:
-                raise RuntimeError('GPU OCR 프로세스가 종료되었습니다. setup-ocr.bat과 data/ocr_gpu.log를 확인하세요.')
+                raise OCRRegionError('현재 영역 처리 중 GPU OCR 프로세스가 종료되었습니다. data/ocr_gpu.log를 확인하세요.')
             result = json.loads(line)
             if not result.get('ok'):
                 if result.get('error_code') == 'no_text':
                     raise NoTextDetected(result.get('error', '글자 위치를 찾지 못했습니다.'))
+                if result.get('error_code') == 'region_error':
+                    raise OCRRegionError(result.get('error', '이 영역의 OCR에 실패했습니다.'))
                 raise RuntimeError('GPU OCR 실행 실패: '+result.get('error', '알 수 없는 오류'))
             self.runtime = result['runtime']
             return result['text']

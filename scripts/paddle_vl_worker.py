@@ -43,16 +43,6 @@ def main():
             mode=request.get('memory_mode','low')
             print(f'Start {task}: {image.width}x{image.height}, memory={mode}',file=sys.stderr,flush=True)
             with contextlib.redirect_stdout(sys.stderr):
-                if task=='ocr' and (request.get('check_text') or max(image.size)>min(image.size)*4):
-                    side=max(image.size)
-                    canvas=Image.new('RGB',(max(image.width,(side+2)//3),max(image.height,(side+2)//3)),'white')
-                    canvas.paste(image,((canvas.width-image.width)//2,(canvas.height-image.height)//2))
-                    progress('글자 위치 먼저 확인 중')
-                    spotted=paddle_vl.recognize(model,processor,canvas,'spotting',mode,progress)
-                    if not paddle_vl.parse_spots(spotted):
-                        torch.cuda.empty_cache()
-                        print(json.dumps(dict(ok=False,error_code='no_text',error='좁은 OCR 후보에서 글자 위치를 찾지 못했습니다.'),ensure_ascii=True),file=sys.__stdout__,flush=True)
-                        continue
                 progress('원문 추론 준비 중' if task=='ocr' else '글자 위치 추론 준비 중')
                 text=paddle_vl.recognize(model,processor,image,task,mode,progress)
             torch.cuda.synchronize()
@@ -66,7 +56,8 @@ def main():
             print(json.dumps(measured,ensure_ascii=True),file=sys.stderr,flush=True)
             print(json.dumps(dict(ok=True,text=text,runtime=measured),ensure_ascii=True),flush=True)
         except Exception as exc:
-            print(json.dumps(dict(ok=False,error=str(exc)),ensure_ascii=True),flush=True)
+            torch.cuda.empty_cache()
+            print(json.dumps(dict(ok=False,error_code='region_error',error=str(exc)),ensure_ascii=True),flush=True)
 
 
 if __name__=='__main__':

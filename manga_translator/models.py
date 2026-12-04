@@ -128,7 +128,13 @@ def detect(image, confidence=.3, size=1024, detailed=True, progress=lambda *args
         # checks recovered/fallback candidates, which bypass balloon filtering.
         from .storage import automatic_ink, limit_text_ink
         verified = []
+        page_check = None
         for region in candidates:
+            from .text_gate import gray_fallback, PageCheck
+            if gray_fallback(region):
+                if page_check is None:page_check=PageCheck(image)
+                if not page_check.inspect(region.get('text_bbox') or region['bbox'])['text']:
+                    continue
             x, y, r, b = region['bbox']
             ink = region.get('ink_override')
             if ink is None:

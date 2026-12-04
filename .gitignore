@@ -13,3 +13,4 @@ mangalist/
 fonts/
 dist/
 runtime.json
+.venv-layout/

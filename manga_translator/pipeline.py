@@ -3,7 +3,17 @@ from . import models, storage, translation, fonts, voice_prompts
 from .geometry import reading_order
 from .effects import is_excluded, is_effect
 from . import review
-from .ppocr_gpu import NoTextDetected
+from .ppocr_gpu import NoTextDetected, OCRRegionError
+
+
+def remove_failed_region(state,region,code,message):
+    """Remove the failed record, retain original/mask files and an undo snapshot."""
+    storage.snapshot_edit(state,label='검출·OCR 실패 영역 삭제')
+    state['regions']=[item for item in state['regions'] if item['id']!=region['id']]
+    state.setdefault('ocr_report',{}).setdefault('removed',[]).append({
+        'id':region['id'],'bbox':region['bbox'],'code':code,'message':str(message)})
+    state['revision']+=1
+    storage.save(state)
 
 
 def region_context(state, region, context_note='', previous_context='', separate_vertical_lines=False):
@@ -119,6 +129,8 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
     regions = [r for r in regions if not r.get('locked')]
     if request.action in ('analyze', 'ocr') or full:
         targets = [r for r in regions if not full or not r['source'].strip()]
+        state['ocr_report']={'target_count':len(targets),'completed':0,'removed':[]}
+        page_check=None
         if targets:
             storage.snapshot_edit(state, label='일본어 OCR')
             if getattr(request, 'ocr_engine', 'manga_ocr') in ('hayai', 'paddle_vl'):
@@ -127,6 +139,16 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
             for index, region in enumerate(targets):
                 progress(f'일본어 OCR {index+1}/{len(targets)}', .42 + (.2 if full else .52)*index/max(len(targets), 1))
                 engine = getattr(request, 'ocr_engine', 'manga_ocr')
+                if engine=='paddle_vl' and not region.get('manual') and not region.get('ink_manual'):
+                    from .text_gate import PageCheck
+                    progress(f'PaddleOCR 독립 글자 검출 {index+1}/{len(targets)}', .42 + (.2 if full else .52)*index/max(len(targets),1))
+                    if page_check is None:page_check=PageCheck(storage.original(state),cancel_token)
+                    evidence=page_check.inspect(region.get('text_bbox') or region['bbox'],cancel_token)
+                    if cancel_token:cancel_token.check()
+                    region['text_detection']=evidence
+                    if not evidence['text']:
+                        remove_failed_region(state,region,'no_text','PaddleOCR tiny 검출기가 페이지 문맥에서 글자를 찾지 못했습니다.')
+                        continue
                 groups = storage.ocr_crop_groups(state, region, engine)
                 hint = region.get('text_color_hint') or []
                 suspect = (not region.get('manual') and len(hint)==3 and max(hint)-min(hint)<25 and 80<sum(hint)/3<225)
@@ -134,26 +156,22 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
                     source = models.read_ocr_groups(groups, engine, getattr(request, 'analysis_profile', 'original'), cancel_token,
                         **({'paddle_memory': getattr(request, 'paddle_memory', 'low'), 'paddle_check_text': suspect,
                             'progress_callback':lambda message:progress(f'일본어 OCR {index+1}/{len(targets)} · {message}', .42 + (.2 if full else .52)*index/max(len(targets),1))} if engine == 'paddle_vl' else {}))
-                except NoTextDetected as exc:
-                    if region.get('manual') or region.get('source') or region.get('translation'):
-                        region['warning'] = str(exc)
-                    else:
-                        region['enabled'] = False
-                        region['warning'] = '글자 위치가 없어 자동 후보를 비활성화했습니다. 원본과 마스크는 유지하며 Ctrl+Z로 되돌릴 수 있습니다.'
-                    state['revision'] += 1
-                    storage.save(state)
-                    if region.get('manual') and not region.get('source') and not region.get('translation'):
-                        raise ValueError('수동 영역의 글자를 확인하지 못했습니다. 해당 영역과 마스크를 확인하세요.') from exc
+                except (NoTextDetected, OCRRegionError) as exc:
+                    if cancel_token:cancel_token.check()
+                    remove_failed_region(state,region,'no_text' if isinstance(exc,NoTextDetected) else 'ocr_error',str(exc))
                     continue
                 if not source.strip():
-                    region['warning'] = 'OCR로 원문을 읽지 못했습니다. 글자 마스크를 확인하거나 다른 OCR 모델로 다시 읽어 주세요.'
-                    storage.save(state)
-                    raise ValueError(region['warning'])
+                    remove_failed_region(state,region,'empty_source','OCR이 빈 원문을 반환했습니다.')
+                    continue
                 storage.set_source(region, source)
                 region['ocr_engine'] = engine
                 region['warning'] = '' if groups else '글자 픽셀이 거의 없습니다. 마스크를 확인하세요.'
+                state['ocr_report']['completed']+=1
                 state['revision'] += 1
                 storage.save(state)
+        current_ids={item['id'] for item in state['regions']}
+        regions=[item for item in regions if item['id'] in current_ids]
+        storage.save(state)
     if request.action == 'translate' or full:
         if not request.model.strip():
             raise ValueError('Ollama 번역 모델을 선택해 주세요.')

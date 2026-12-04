@@ -29,7 +29,7 @@ from manga_translator.effects import is_excluded, is_effect
 from manga_translator import voice_prompts, comic_archives, exporting
 from manga_translator import review
 
-app = FastAPI(title='만화 번역툴', version='0.6.12')
+app = FastAPI(title='만화 번역툴', version='0.6.13')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -567,9 +567,11 @@ def run_job(job_id, request):
             job['status'] = 'running'
         token.check()
         context = library.previous_context(storage.load(job['session_id']))
-        pipeline.process_page(job['session_id'], request, progress, context, token)
+        result = pipeline.process_page(job['session_id'], request, progress, context, token)
+        removed = len((result.get('ocr_report') or {}).get('removed', [])) if request.action in ('analyze','ocr','full') else 0
         with job_lock:
-            job.update(status='done', message='완료', progress=1)
+            job.update(status='done', message=f'완료 · 검출/OCR 실패 영역 {removed}개 삭제' if removed else '완료', progress=1,
+                       removed_regions=removed)
     except JobCancelled:
         with job_lock:
             job.update(status='cancelled', message='취소했습니다. 완료된 대사와 저장 결과는 보관됩니다.')

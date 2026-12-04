@@ -181,11 +181,14 @@ def test_progress_messages_do_not_replace_the_final_ocr_response():
     assert messages==['원문 읽는 중 · 2초']
 
 
-def test_false_automatic_region_does_not_stop_later_ocr(tmp_path,monkeypatch):
+@pytest.mark.parametrize('failure',['no_text','timeout','empty'])
+def test_false_automatic_region_does_not_stop_later_ocr(tmp_path,monkeypatch,failure):
     import numpy as np
     import app
-    from manga_translator import storage,config,pipeline
-    from manga_translator.ppocr_gpu import NoTextDetected
+    from manga_translator import storage,config,pipeline,text_gate
+    from manga_translator.ppocr_gpu import NoTextDetected,OCRRegionError
+    from types import SimpleNamespace
+    monkeypatch.setattr(text_gate,'PageCheck',lambda *args:SimpleNamespace(inspect=lambda *args:{'text':True}))
     monkeypatch.setattr(storage,'DATA',tmp_path);monkeypatch.setattr(config,'DATA',tmp_path)
     monkeypatch.setattr(models,'unload',lambda:None)
     state=storage.create(Image.new('RGB',(200,100),'white'),'fixture.png')
@@ -197,9 +200,14 @@ def test_false_automatic_region_does_not_stop_later_ocr(tmp_path,monkeypatch):
     calls=[]
     def read(*args,**kwargs):
         calls.append(True)
-        if len(calls)==1:raise NoTextDetected('no writing')
+        if len(calls)==1:
+            if failure=='empty':return ''
+            raise (NoTextDetected('no writing') if failure=='no_text' else OCRRegionError('PaddleOCR-VL 추론 시간 제한'))
         return '明日の朝'
     monkeypatch.setattr(models,'read_ocr_groups',read)
     result=pipeline.process_page(state['id'],app.JobRequest(action='ocr',ocr_engine='paddle_vl'),lambda *args:None)
-    assert not result['regions'][0]['enabled'] and result['regions'][1]['source']=='明日の朝'
-    assert storage.mask_path(state,first).exists() and len(result['regions'])==2
+    assert len(result['regions'])==1 and result['regions'][0]['source']=='明日の朝'
+    assert result['ocr_report']['removed'][0]['id']==first['id']
+    assert storage.mask_path(state,first).exists()
+    restored,_=storage.undo_edit(result)
+    assert first['id'] in {r['id']for r in restored['regions']}
