@@ -1,5 +1,6 @@
 """Measure PaddleOCR-VL 1.6 on authored OCR and spotting cases."""
 import json
+import argparse
 import sys
 import time
 from pathlib import Path
@@ -13,12 +14,17 @@ from scripts.vision_fixture import fixtures as vision_fixtures
 
 
 def main():
-    out=ROOT/'results/paddle_vl_audit';out.mkdir(parents=True,exist_ok=True)
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--memory-mode',choices=['low','balanced'],default='low')
+    parser.add_argument('--output',type=Path,default=ROOT/'results/paddle_vl_audit')
+    args=parser.parse_args()
+    out=args.output;out.mkdir(parents=True,exist_ok=True)
     config.DATA=out
-    report={'cases':[]};worker=None
+    report={'memory_mode':args.memory_mode,'cases':[]};worker=None
     try:
         with MemoryTrace('paddleocr-vl-1.6', track_ollama=False) as memory:
             worker=Recognizer('paddle_vl_worker.py')
+            worker.memory_mode=args.memory_mode
             for name,image,expected in fixtures():
                 started=time.monotonic()
                 try:

@@ -24,7 +24,7 @@ Ollama binaries, user fonts, or manga files. Setup downloads dependencies separa
 | PyTorch | https://github.com/pytorch/pytorch — BSD-style license and bundled component notices |
 | ROCm | https://github.com/ROCm/TheRock — component-specific licenses |
 | Transformers | https://github.com/huggingface/transformers — Apache-2.0 |
-| PaddleOCR-VL 1.6 (optional) | https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6 — Apache-2.0; pinned weights, native Transformers implementation |
+| PaddleOCR-VL-1.8-0.9B (optional) | https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8 — Apache-2.0; pinned weights, native Transformers implementation |
 | Ollama | https://github.com/ollama/ollama — MIT; model licenses are separate |
 | Hayai OCR v2.7 Supernova (optional) | https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova — Apache-2.0; pinned revision 90fc61482c33858ee9ea227cd797f6fdff33345c, custom model/processor code loaded in isolated worker |
 | SigLIP2 encoder config | https://huggingface.co/google/siglip2-base-patch16-naflex — Apache-2.0; configuration used by the optional Hayai encoder |

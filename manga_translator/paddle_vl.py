@@ -1,6 +1,20 @@
-"""Official PaddleOCR-VL 1.6 weights via native Transformers in the OCR worker."""
-REPO = 'PaddlePaddle/PaddleOCR-VL-1.6'
-REVISION = '132c45f52c0a26ed5a6b2f6bd8e3985794cc27dd'
+"""Official PaddleOCR-VL-1.8-0.9B weights via native Transformers in the OCR worker."""
+REPO = 'PaddlePaddle/PaddleOCR-VL-1.8'
+REVISION = 'ca6cbfe01cd8f7a226fdc4d0fcfed35f81695e0f'
+MODEL_NAME = 'PaddleOCR-VL-1.8-0.9B'
+
+MEMORY_PROFILES = {
+    'low': {'min_pixels':64*28*28, 'ocr':256*28*28, 'spotting':384*28*28, 'tile_size':768},
+    'balanced': {'min_pixels':147456, 'ocr':512*28*28, 'spotting':768*28*28, 'tile_size':1024},
+}
+
+
+def limit_allocator(torch, memory_mode):
+    """Bound this worker's PyTorch allocator, separately from whole-device use."""
+    limit = (4 if memory_mode == 'low' else 8)*1024**3
+    total = torch.cuda.get_device_properties(0).total_memory
+    torch.cuda.set_per_process_memory_fraction(min(1., limit/total), device=0)
+    return min(limit, total)
 
 
 def parse_spots(text):
@@ -32,8 +46,11 @@ def parse_spots(text):
 
 class SpottingBackend:
     model = REPO
+    display_name = MODEL_NAME
 
-    def __init__(self):
+    def __init__(self, memory_mode='low'):
+        self.memory_mode = memory_mode
+        self.tile_size = MEMORY_PROFILES[memory_mode]['tile_size']
         self.worker = None
         self.memory = {}
 
@@ -41,6 +58,7 @@ class SpottingBackend:
         from .ppocr_gpu import Recognizer
         if self.worker is None:
             self.worker = Recognizer('paddle_vl_worker.py', task='spotting')
+        self.worker.memory_mode = self.memory_mode
         output = self.worker(image, cancel_token)
         for key in ('peak_allocated_bytes', 'peak_reserved_bytes'):
             self.memory['worker_'+key] = max(self.memory.get('worker_'+key, 0), self.worker.runtime.get(key, 0))
@@ -97,10 +115,15 @@ def load():
     return model, processor
 
 
-def recognize(model, processor, image, task='ocr'):
+def recognize(model, processor, image, task='ocr', memory_mode='low', progress=None):
     import torch
     if task not in ('ocr', 'spotting'):
         raise ValueError('Unsupported PaddleOCR-VL task.')
+    if memory_mode not in MEMORY_PROFILES:
+        raise ValueError('Unsupported PaddleOCR-VL memory profile.')
+    profile = MEMORY_PROFILES[memory_mode]
+    if str(model.device).startswith('cuda'):
+        limit_allocator(torch, memory_mode)
     image = image.convert('RGB')
     if task == 'spotting' and max(image.size) < 1500:
         image = image.resize((image.width*2, image.height*2))
@@ -108,22 +131,49 @@ def recognize(model, processor, image, task='ocr'):
         {'type':'image', 'image':image}, {'type':'text', 'text':'Spotting:' if task=='spotting' else 'OCR:'}]}]
     # Bounded image tokens keep Windows ROCm's SDPA fallback within 16GB.
     # Full pages are tiled by the caller; do not increase this silently.
-    max_pixels = 768*28*28 if task=='spotting' else 512*28*28
+    max_pixels = profile[task]
     inputs = processor.apply_chat_template(messages, add_generation_prompt=True,
         tokenize=True, return_dict=True, return_tensors='pt',
-        processor_kwargs={'images_kwargs':{'size':{'shortest_edge':147456, 'longest_edge':max_pixels}}}).to(model.device)
+        processor_kwargs={'images_kwargs':{'size':{'shortest_edge':profile['min_pixels'], 'longest_edge':max_pixels}}})
+    # Validate the real CPU tensors before moving them to the GPU. A configured
+    # image budget alone is not evidence that the processor respected it.
+    grid = inputs.get('image_grid_thw')
+    stats = {'source_size':list(image.size), 'memory_mode':memory_mode, 'pixel_budget':max_pixels}
+    if grid is not None:
+        patches = int(grid.prod(dim=-1).sum().item())
+        patch_size = processor.image_processor.patch_size
+        stats.update(grid=grid.tolist(), patches=patches, tensor_pixels=patches*patch_size*patch_size)
+        if patches*patch_size*patch_size > max_pixels*1.05:
+            raise RuntimeError('OCR 입력 텐서가 이미지 메모리 예산을 초과했습니다. GPU에 올리지 않았습니다.')
+    model._ocr_input_stats = stats
+    inputs = inputs.to(model.device)
     input_length = inputs['input_ids'].shape[-1]
     for limit in ((2048, 4096) if task == 'spotting' else (1024, 2048)):
+        extra = {}
+        if progress is not None:
+            import time
+            from transformers import StoppingCriteria, StoppingCriteriaList
+            class Heartbeat(StoppingCriteria):
+                def __init__(self):self.started=time.monotonic();self.last=0.
+                def __call__(self, input_ids, scores, **kwargs):
+                    now=time.monotonic()
+                    if now-self.last>=2:
+                        progress(('글자 위치 검증 중' if task=='spotting' else '원문 읽는 중')+f' · {int(now-self.started)}초')
+                        self.last=now
+                    return False
+            extra['stopping_criteria']=StoppingCriteriaList([Heartbeat()])
         with torch.inference_mode():
-            output = model.generate(**inputs, max_new_tokens=limit, do_sample=False)
+            output = model.generate(**inputs, max_new_tokens=limit, do_sample=False, max_time=45., **extra)
         tokens = output[0][input_length:]
         eos = model.generation_config.eos_token_id
         eos = set(eos if isinstance(eos,list) else [eos])
-        if len(tokens)<limit or (len(tokens) and int(tokens[-1]) in eos):
+        if len(tokens) and int(tokens[-1]) in eos:
             # Spotting location tokens are data and must not be stripped.
             if task == 'spotting':
                 ids = tokens.tolist()
                 while ids and ids[-1] in eos:ids.pop()
                 return processor.decode(ids, skip_special_tokens=False).strip()
             return processor.decode(tokens, skip_special_tokens=True).strip()
+        if len(tokens) < limit:
+            raise RuntimeError('PaddleOCR-VL 추론 시간 제한에 도달했습니다. 잘린 결과를 적용하지 않았습니다. 영역을 확인하세요.')
     raise RuntimeError('PaddleOCR-VL 출력 한도에 도달했습니다. 잘린 결과를 적용하지 않았습니다.')

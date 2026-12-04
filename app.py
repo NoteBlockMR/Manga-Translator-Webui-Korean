@@ -29,7 +29,7 @@ from manga_translator.effects import is_excluded, is_effect
 from manga_translator import voice_prompts, comic_archives, exporting
 from manga_translator import review
 
-app = FastAPI(title='만화 번역툴', version='0.6.11')
+app = FastAPI(title='만화 번역툴', version='0.6.12')
 app.mount('/static', StaticFiles(directory=config.ROOT / 'static'), name='static')
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='manga')
 jobs = {}
@@ -548,6 +548,7 @@ class JobRequest(BaseModel):
     vision_assist: bool = False
     vision_backend: Literal['paddle_vl'] = 'paddle_vl'
     vision_recover: bool = True
+    paddle_memory: Literal['low', 'balanced'] = 'low'
     vision_context: Literal[4096, 8192] = 4096
     ocr_engine: Literal['ppocr_v6_gpu', 'ppocr_v6', 'manga_ocr', 'hayai', 'paddle_vl'] = 'ppocr_v6_gpu'
 

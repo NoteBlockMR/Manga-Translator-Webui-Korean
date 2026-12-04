@@ -1,6 +1,7 @@
 import gc
 import re
 import threading
+from contextlib import contextmanager
 
 import cv2
 import numpy as np
@@ -156,7 +157,7 @@ def _mask_iou(a, b):
     return intersection / max(1, np.count_nonzero(a['bubble']) + np.count_nonzero(b['bubble']) - intersection)
 
 
-def ocr(image, engine='manga_ocr', cancel_token=None):
+def ocr(image, engine='manga_ocr', cancel_token=None, paddle_memory='low', paddle_check_text=False, progress_callback=None):
     global _ocr, _ppocr, _ppocr_gpu, _hayai, _paddle_vl
     if engine not in ('manga_ocr', 'ppocr_v6', 'ppocr_v6_gpu', 'hayai', 'paddle_vl'):
         raise ValueError('지원하지 않는 OCR 모델입니다.')
@@ -172,11 +173,16 @@ def ocr(image, engine='manga_ocr', cancel_token=None):
             if _ppocr_gpu is not None:
                 _ppocr_gpu.close()
                 _ppocr_gpu = None
-            from .ppocr_gpu import Recognizer
+            from .ppocr_gpu import Recognizer, NoTextDetected
             if _paddle_vl is None:
                 _paddle_vl = Recognizer('paddle_vl_worker.py')
+            _paddle_vl.memory_mode = paddle_memory
+            _paddle_vl.check_text = paddle_check_text
+            _paddle_vl.progress_callback = progress_callback
             try:
                 text = _paddle_vl(image, cancel_token)
+            except NoTextDetected:
+                raise
             except BaseException:
                 _paddle_vl.close()
                 _paddle_vl = None
@@ -232,7 +238,7 @@ def ocr(image, engine='manga_ocr', cancel_token=None):
         return normalize_japanese_ocr(re.sub(r'\s+', '', text).replace('…', '...'))
 
 
-def read_ocr_groups(groups, engine='manga_ocr', analysis_profile='original', cancel_token=None):
+def read_ocr_groups(groups, engine='manga_ocr', analysis_profile='original', cancel_token=None, paddle_memory='low', paddle_check_text=False, progress_callback=None):
     if engine not in ('manga_ocr', 'ppocr_v6', 'ppocr_v6_gpu', 'hayai', 'paddle_vl'):
         raise ValueError('지원하지 않는 OCR 모델입니다.')
     rows = []
@@ -244,12 +250,24 @@ def read_ocr_groups(groups, engine='manga_ocr', analysis_profile='original', can
             # VL performs its own bounded resizing. Lossy JPEG copies can erase
             # the faint strokes that the new OCR path intentionally preserves.
             prepared = crop if engine == 'paddle_vl' else optimized_copy(crop, analysis_profile)
-            if engine in ('ppocr_v6_gpu', 'hayai', 'paddle_vl'):
+            if engine == 'paddle_vl':
+                parts.append(ocr(prepared, engine=engine, cancel_token=cancel_token, paddle_memory=paddle_memory, paddle_check_text=paddle_check_text, progress_callback=progress_callback))
+            elif engine in ('ppocr_v6_gpu', 'hayai'):
                 parts.append(ocr(prepared, engine=engine, cancel_token=cancel_token))
             else:
                 parts.append(ocr(prepared) if engine == 'manga_ocr' else ocr(prepared, engine=engine))
         rows.append(''.join(parts))
     return '\n'.join(rows)
+
+
+@contextmanager
+def ocr_scope(engine):
+    """Do not keep the VL model resident while the user edits a finished page."""
+    try:
+        yield
+    finally:
+        if engine == 'paddle_vl':
+            unload()
 
 
 def unload():

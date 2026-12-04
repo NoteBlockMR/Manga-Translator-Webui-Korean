@@ -46,7 +46,7 @@ def test_spotting_keeps_location_tokens_and_sets_bounded_image_size():
         def generate(self,**kwargs):return torch.tensor([[5,6,99,3]])
     processor=Processor()
     assert paddle_vl.recognize(Model(),processor,Image.new('RGB',(30,30)),'spotting')=='<|LOC_10|>'
-    assert processor.options['processor_kwargs']['images_kwargs']['size']['longest_edge']==768*28*28
+    assert processor.options['processor_kwargs']['images_kwargs']['size']['longest_edge']==384*28*28
 
 
 def test_worker_waits_for_ready_before_writing_a_large_image():
@@ -118,3 +118,88 @@ def test_lossy_analysis_profile_does_not_destroy_faint_vl_ocr_input(monkeypatch)
     monkeypatch.setattr(models,'ocr',lambda crop,**kwargs:received.append(crop) or '明日')
     assert models.read_ocr_groups([[image]],'paddle_vl','jpg_small')=='明日'
     assert received[0].size==image.size and received[0].tobytes()==image.tobytes()
+
+
+def test_memory_limits_are_worker_allocator_limits():
+    from types import SimpleNamespace
+    calls=[]
+    cuda=SimpleNamespace(get_device_properties=lambda index:SimpleNamespace(total_memory=16*1024**3),
+        set_per_process_memory_fraction=lambda value,device:calls.append((value,device)))
+    assert paddle_vl.limit_allocator(SimpleNamespace(cuda=cuda),'low')==4*1024**3
+    assert paddle_vl.limit_allocator(SimpleNamespace(cuda=cuda),'balanced')==8*1024**3
+    assert calls==[(.25,0),(.5,0)]
+
+
+def test_oversize_tensor_is_rejected_before_gpu_transfer():
+    import torch
+    from types import SimpleNamespace
+    class Inputs(dict):
+        def to(self,device):raise AssertionError('must not transfer to GPU')
+    class Processor:
+        image_processor=SimpleNamespace(patch_size=14)
+        def apply_chat_template(self,*args,**kwargs):return Inputs(image_grid_thw=torch.tensor([[1,200,200]]))
+    with pytest.raises(RuntimeError,match='GPU에 올리지'):
+        paddle_vl.recognize(SimpleNamespace(device='cpu'),Processor(),Image.new('RGB',(1000,1000)))
+
+
+def test_time_limited_output_without_eos_is_never_applied():
+    import torch
+    from types import SimpleNamespace
+    class Inputs(dict):
+        def to(self,device):return self
+    class Processor:
+        def apply_chat_template(self,*args,**kwargs):return Inputs(input_ids=torch.tensor([[1]]))
+        def decode(self,*args,**kwargs):raise AssertionError('incomplete output must not be decoded')
+    class Model:
+        device='cpu';generation_config=SimpleNamespace(eos_token_id=2)
+        def generate(self,**kwargs):return torch.tensor([[1,99]])
+    with pytest.raises(RuntimeError,match='시간 제한'):
+        paddle_vl.recognize(Model(),Processor(),Image.new('RGB',(40,40)))
+
+
+@pytest.mark.parametrize('failed',[False,True])
+def test_vl_ocr_releases_memory_when_finished_or_failed(monkeypatch,failed):
+    released=[];monkeypatch.setattr(models,'unload',lambda:released.append(True))
+    try:
+        with models.ocr_scope('paddle_vl'):
+            if failed:raise ValueError('test')
+    except ValueError:pass
+    assert released==[True]
+
+
+def test_progress_messages_do_not_replace_the_final_ocr_response():
+    import io,json,queue
+    from types import SimpleNamespace
+    from manga_translator.ppocr_gpu import Recognizer
+    worker=Recognizer.__new__(Recognizer)
+    worker.ready=True;worker.task='ocr';worker.runtime={};worker.responses=queue.Queue()
+    worker.process=SimpleNamespace(stdin=io.StringIO())
+    messages=[];worker.progress_callback=messages.append
+    worker.responses.put(json.dumps({'event':'progress','message':'원문 읽는 중 · 2초'}))
+    worker.responses.put(json.dumps({'ok':True,'text':'明日','runtime':{}}))
+    assert worker(Image.new('RGB',(30,30)))=='明日'
+    assert messages==['원문 읽는 중 · 2초']
+
+
+def test_false_automatic_region_does_not_stop_later_ocr(tmp_path,monkeypatch):
+    import numpy as np
+    import app
+    from manga_translator import storage,config,pipeline
+    from manga_translator.ppocr_gpu import NoTextDetected
+    monkeypatch.setattr(storage,'DATA',tmp_path);monkeypatch.setattr(config,'DATA',tmp_path)
+    monkeypatch.setattr(models,'unload',lambda:None)
+    state=storage.create(Image.new('RGB',(200,100),'white'),'fixture.png')
+    first=storage.add_region(state,[0,0,80,80],np.full((80,80),255,np.uint8))
+    second=storage.add_region(state,[100,0,190,80],np.full((80,90),255,np.uint8))
+    storage.save(state)
+    monkeypatch.setattr(storage,'prune_empty_auto_regions',lambda state:None)
+    monkeypatch.setattr(storage,'ocr_crop_groups',lambda *args:[[Image.new('RGB',(20,20))]])
+    calls=[]
+    def read(*args,**kwargs):
+        calls.append(True)
+        if len(calls)==1:raise NoTextDetected('no writing')
+        return '明日の朝'
+    monkeypatch.setattr(models,'read_ocr_groups',read)
+    result=pipeline.process_page(state['id'],app.JobRequest(action='ocr',ocr_engine='paddle_vl'),lambda *args:None)
+    assert not result['regions'][0]['enabled'] and result['regions'][1]['source']=='明日の朝'
+    assert storage.mask_path(state,first).exists() and len(result['regions'])==2

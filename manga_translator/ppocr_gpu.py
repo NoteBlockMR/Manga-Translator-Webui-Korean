@@ -15,6 +15,10 @@ REPO = 'PaddlePaddle/PP-OCRv6_medium_rec_safetensors'
 REVISION = '024cad6a831de75c2c3c26e711ba8c4a82ccd24b'
 
 
+class NoTextDetected(RuntimeError):
+    """The spotting precheck found no writing in an automatic OCR crop."""
+
+
 def fuse_inference_batchnorm(model):
     """Fold eval BN into Conv on CPU, avoiding Windows ROCm BN JIT errors."""
     import torch
@@ -54,7 +58,9 @@ class Recognizer:
     def __call__(self, image, cancel_token=None):
         stream = io.BytesIO()
         image.convert('RGB').save(stream, format='PNG')
-        payload = {'image': base64.b64encode(stream.getvalue()).decode('ascii'), 'task': self.task}
+        payload = {'image': base64.b64encode(stream.getvalue()).decode('ascii'), 'task': self.task,
+                   'memory_mode': getattr(self, 'memory_mode', 'low'), 'check_text':getattr(self,'check_text',False),
+                   'progress_events':True}
         try:
             # A large PNG can fill the Windows stdin pipe while model loading
             # is still in progress. Wait for readiness before writing it.
@@ -86,6 +92,13 @@ class Recognizer:
                     raise RuntimeError('GPU OCR 응답 시간이 초과되었습니다. data/ocr_gpu.log를 확인하세요.')
                 try:
                     line = self.responses.get(timeout=.2)
+                    if line is not None:
+                        event = json.loads(line)
+                        if event.get('event') == 'progress':
+                            callback = getattr(self, 'progress_callback', None)
+                            if callback:
+                                callback(event.get('message', 'OCR 처리 중'))
+                            continue
                     break
                 except queue.Empty:
                     continue
@@ -93,9 +106,13 @@ class Recognizer:
                 raise RuntimeError('GPU OCR 프로세스가 종료되었습니다. setup-ocr.bat과 data/ocr_gpu.log를 확인하세요.')
             result = json.loads(line)
             if not result.get('ok'):
+                if result.get('error_code') == 'no_text':
+                    raise NoTextDetected(result.get('error', '글자 위치를 찾지 못했습니다.'))
                 raise RuntimeError('GPU OCR 실행 실패: '+result.get('error', '알 수 없는 오류'))
             self.runtime = result['runtime']
             return result['text']
+        except NoTextDetected:
+            raise
         except BaseException:
             self.close()
             raise

@@ -3,6 +3,7 @@ from . import models, storage, translation, fonts, voice_prompts
 from .geometry import reading_order
 from .effects import is_excluded, is_effect
 from . import review
+from .ppocr_gpu import NoTextDetected
 
 
 def region_context(state, region, context_note='', previous_context='', separate_vertical_lines=False):
@@ -57,7 +58,7 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
         if assisted:
             from . import vision_assist
             from .paddle_vl import SpottingBackend
-            backend = SpottingBackend()
+            backend = SpottingBackend(getattr(request, 'paddle_memory', 'low'))
             # The detector and vision model never need to be resident together.
             with models.MODEL_LOCK:
                 models.unload()
@@ -122,20 +123,37 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
             storage.snapshot_edit(state, label='일본어 OCR')
             if getattr(request, 'ocr_engine', 'manga_ocr') in ('hayai', 'paddle_vl'):
                 models.unload()
-        for index, region in enumerate(targets):
-            progress(f'일본어 OCR {index+1}/{len(targets)}', .42 + (.2 if full else .52)*index/max(len(targets), 1))
-            engine = getattr(request, 'ocr_engine', 'manga_ocr')
-            groups = storage.ocr_crop_groups(state, region, engine)
-            source = models.read_ocr_groups(groups, engine, getattr(request, 'analysis_profile', 'original'), cancel_token)
-            if not source.strip():
-                region['warning'] = 'OCR로 원문을 읽지 못했습니다. 글자 마스크를 확인하거나 다른 OCR 모델로 다시 읽어 주세요.'
+        with models.ocr_scope(getattr(request, 'ocr_engine', 'manga_ocr')):
+            for index, region in enumerate(targets):
+                progress(f'일본어 OCR {index+1}/{len(targets)}', .42 + (.2 if full else .52)*index/max(len(targets), 1))
+                engine = getattr(request, 'ocr_engine', 'manga_ocr')
+                groups = storage.ocr_crop_groups(state, region, engine)
+                hint = region.get('text_color_hint') or []
+                suspect = (not region.get('manual') and len(hint)==3 and max(hint)-min(hint)<25 and 80<sum(hint)/3<225)
+                try:
+                    source = models.read_ocr_groups(groups, engine, getattr(request, 'analysis_profile', 'original'), cancel_token,
+                        **({'paddle_memory': getattr(request, 'paddle_memory', 'low'), 'paddle_check_text': suspect,
+                            'progress_callback':lambda message:progress(f'일본어 OCR {index+1}/{len(targets)} · {message}', .42 + (.2 if full else .52)*index/max(len(targets),1))} if engine == 'paddle_vl' else {}))
+                except NoTextDetected as exc:
+                    if region.get('manual') or region.get('source') or region.get('translation'):
+                        region['warning'] = str(exc)
+                    else:
+                        region['enabled'] = False
+                        region['warning'] = '글자 위치가 없어 자동 후보를 비활성화했습니다. 원본과 마스크는 유지하며 Ctrl+Z로 되돌릴 수 있습니다.'
+                    state['revision'] += 1
+                    storage.save(state)
+                    if region.get('manual') and not region.get('source') and not region.get('translation'):
+                        raise ValueError('수동 영역의 글자를 확인하지 못했습니다. 해당 영역과 마스크를 확인하세요.') from exc
+                    continue
+                if not source.strip():
+                    region['warning'] = 'OCR로 원문을 읽지 못했습니다. 글자 마스크를 확인하거나 다른 OCR 모델로 다시 읽어 주세요.'
+                    storage.save(state)
+                    raise ValueError(region['warning'])
+                storage.set_source(region, source)
+                region['ocr_engine'] = engine
+                region['warning'] = '' if groups else '글자 픽셀이 거의 없습니다. 마스크를 확인하세요.'
+                state['revision'] += 1
                 storage.save(state)
-                raise ValueError(region['warning'])
-            storage.set_source(region, source)
-            region['ocr_engine'] = engine
-            region['warning'] = '' if groups else '글자 픽셀이 거의 없습니다. 마스크를 확인하세요.'
-            state['revision'] += 1
-            storage.save(state)
     if request.action == 'translate' or full:
         if not request.model.strip():
             raise ValueError('Ollama 번역 모델을 선택해 주세요.')

@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .config import OLLAMA_URL
 from .gpu_memory import MemoryTrace
 
-DEFAULT_MODEL = 'PaddlePaddle/PaddleOCR-VL-1.6'
+DEFAULT_MODEL = 'PaddlePaddle/PaddleOCR-VL-1.8'
 
 
 class Verdict(BaseModel):
@@ -189,11 +189,11 @@ def assist(image, candidates, model=DEFAULT_MODEL, recover=True, context=4096,
         from .paddle_vl import SpottingBackend
         backend = SpottingBackend()
     model = backend.model
-    label = 'PaddleOCR-VL'
-    report = dict(model=model, context=None, status='complete', verified=0, rejected=0,
+    label = getattr(backend, 'display_name', 'PaddleOCR-VL')
+    report = dict(model=model, model_name=label, context=None, status='complete', verified=0, rejected=0,
                   uncertain=0, recovered=0, scanned_windows=0, errors=[], started_at=time.time())
     kept = []
-    windows = recovery_windows(image.width, image.height) if recover else []
+    windows = recovery_windows(image.width, image.height, edge=getattr(backend, 'tile_size', 1024)) if recover else []
     total = max(1, len(candidates)+len(windows))
     memory = MemoryTrace(model, track_ollama=False)
     inspect_text = backend.verify
