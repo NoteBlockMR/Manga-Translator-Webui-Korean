@@ -1,5 +1,7 @@
 # Third-party components
 
+The optional `scripts/audit_koharu_layout.py` audit uses `mayocream/koharu-layout-highres` (Copyright 2026 Mayo Takanashi, Apache-2.0) and RF-DETR 1.7.0 (Roboflow, Apache-2.0). Model weights are not included in the source archive. Its model card, LICENSE and NOTICE are available at https://huggingface.co/mayocream/koharu-layout-highres. The audit loads the pinned safetensors file directly and retains RF-DETR's official box/score postprocessing.
+
 Voice preset text and character/intimate-delivery rules were imported at the user's
 request from their local `LMRPGTranslator-Python-main` project: `lmt_core/personality_presets.json`,
 `lmt_core/translate/api.py`, `lmt_core/translate/voice_profiles.py`, and

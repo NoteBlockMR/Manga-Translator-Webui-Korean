@@ -19,6 +19,25 @@ Windows와 AMD Radeon에서 실행하는 **일본어 → 한국어 로컬 만화
 
 서버를 완전히 종료한 후 `setup-paddle-vl.bat`으로 작은 검출기를 준비하고 `start.bat`으로 재시작하세요. 브라우저는 Ctrl+F5로 갱신합니다. 기존 잘못된 영역은 OCR 다시 읽기로 실패 영역을 제거하거나 말풍선 분석 + OCR으로 다시 감지할 수 있습니다.
 
+### Koharu highres 마스크 비교 검사 (선택 실험)
+
+[`mayocream/koharu-layout-highres`](https://huggingface.co/mayocream/koharu-layout-highres)를 별도의 `.venv-layout` 환경에서 검사했습니다. RF-DETR Seg 2XL / 1920px / 리비전 `68077eb09401a46e548190ff2786bd405113ea8b`를 사용하며 **글자·효과음·말풍선·컷의 좌표와 마스크**를 반환합니다. OCR·한국어 번역 모델은 아닙니다. 기본 검출기는 아직 교체하지 않았습니다.
+
+- 실제 문제 페이지 + 자체 제작 예제·무문자 그림·밀집 문단·세로 문단 등 **8장**을 검사했습니다. 문제의 머리카락 3개 위치에 글자 마스크 픽셀이 없었고 얼굴·창문·집중선 예제에서도 글자 오검출이 없었습니다. 집중선은 컷 1개로 분류됐습니다.
+- 예제의 **말풍선 3/3, 컷 2/2, 대사 3/3**을 검출했습니다. 말풍선 마스크와 예제 원본의 흰색 내부 영역(글자 구멍을 채운 기준)의 IoU는 **0.9917 / 0.9931 / 0.9920**입니다. 이 단순 예제의 값이며 실제 만화 전체의 정확도 수치가 아닙니다.
+- 한계도 확인했습니다. 자체 세로 문단은 **5열 중 2열**만 감지했고 밀집 문단에도 누락이 있었습니다. 실제 페이지에서 효과음 1개를 글자로도 중복 분류했습니다. 따라서 말풍선 형태 마스크 후보로는 유망하지만 글자 검출 전체를 단독 대체하기에는 보완이 필요합니다.
+- RX 9060 XT 16GB / ROCm 10.1에서 기본 FP32 1920px와 BF16 1152px의 일반 Attention 경로는 4GiB 할당 제한에서 실패했습니다. **BF16 + 실험적 ROCm fused Attention + CPU 마스크 순차 확대**로 1920px 8장을 완료했습니다. 모델 구조·가중치는 바꾸지 않았으며 CPU 마스크 후처리는 공식 FP32 후처리와의 일치 검사를 통과했습니다.
+- 성공한 실행의 **PyTorch 최대 할당 2.83GiB / 예약 3.75GiB**, WDDM으로 측정한 **시스템 전체 전용 GPU 메모리 최대 6.28GiB**였습니다(실행 전 1.08GiB, 종료 후 1.06GiB). PyTorch 4GiB 제한은 드라이버·커널 등의 메모리를 포함한 전체 VRAM 상한이 아닙니다. 첫 실제 페이지 18.13초, 이후 예제들은 장당 약 1.09~1.25초였으며 모델 생성·초기화와 이미지별 복잡도에 따라 달라집니다. CPU 1920px 검사는 8분 이상 결과가 없어 중단했으므로 CPU 정확도 결과는 없습니다.
+
+재현 도구는 `scripts/audit_koharu_layout.py`입니다. 선택 환경에는 `rfdetr==1.7.0`, Transformers 5, safetensors, ROCm PyTorch가 필요합니다. 기존 `.venv`의 Transformers 4와 섞지 마세요. 가중치 SHA-256을 확인하고 엄격히 불러오며 기존 프로젝트를 수정하지 않습니다. 출력 폴더는 **새 폴더**여야 합니다. 실제 검사는 `results/koharu_measured/report.json`, `summary.json`, 영역별 마스크 PNG와 비교 이미지에, 전체 GPU 측정은 `results/koharu_measured_memory.json`에 보관했습니다(로컬 검사 자료로 Git에는 포함하지 않음).
+
+```powershell
+$env:TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL='1'
+.venv-layout\Scripts\python.exe scripts/audit_koharu_layout.py --weights PATH_TO_MODEL.safetensors --input examples/demo.png --fixtures --device cuda --flash-attention --cpu-masks --output results/koharu-new
+```
+
+이 환경 변수는 실험용 프로세스에만 사용했으며 `start.bat`의 기본 설정은 변경하지 않았습니다. 원본 크기는 유지하며 출력은 검출 좌표·점수·영역별 PNG 마스크·겹쳐 보기 이미지·시간·PyTorch GPU 메모리 JSON입니다.
+
 ## 0.6.12 변경 사항
 
 - **PaddleOCR-VL-1.8-0.9B** 인식 가중치로 변경했습니다. 공식 Hugging Face 경로는 [`PaddlePaddle/PaddleOCR-VL-1.8`](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8)이며 모델 이름과 저장소 이름이 다릅니다. 리비전 `ca6cbfe01cd8f7a226fdc4d0fcfed35f81695e0f`를 고정합니다. 기존 Transformers 5 / ROCm 환경을 사용합니다.
