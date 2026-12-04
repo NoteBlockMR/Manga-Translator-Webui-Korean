@@ -293,7 +293,7 @@ def main():
     parser.add_argument('--inpaint-method', choices=['auto', 'background', 'telea', 'lama'], default=None, help='글자 지우기 방식 지정, lama는 최초 모델 다운로드')
     parser.add_argument('--tile-size', type=int, choices=[512, 768, 1024, 1280], default=768, help='큰 이미지의 분석 조각 크기')
     parser.add_argument('--analysis-profile', choices=['original', 'jpg_light', 'jpg_small'], default='original', help='분석용 JPG·축소 설정; 출력은 원본 크기 유지')
-    parser.add_argument('--ocr-engine', choices=['ppocr_v6_gpu', 'ppocr_v6', 'manga_ocr'], default='ppocr_v6_gpu', help='v6 GPU(ROCm), v6 CPU(ONNX), MangaOCR 중 선택')
+    parser.add_argument('--ocr-engine', choices=['ppocr_v6_gpu', 'ppocr_v6', 'manga_ocr', 'hayai'], default='ppocr_v6_gpu', help='v6 GPU(ROCm), v6 CPU(ONNX), MangaOCR, Hayai 중 선택')
     parser.add_argument('--include-effects', action='store_true', help='효과음도 번역에 포함')
     parser.add_argument('--force', action='store_true', help='기존 분석·번역 대신 처음부터 처리')
     args = parser.parse_args()

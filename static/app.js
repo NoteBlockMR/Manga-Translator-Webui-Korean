@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION='0.6.9';
+const APP_VERSION='0.6.10';
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
 let state = null, selectedId = null, view = 'bubble', tool = 'select', busy = false;
@@ -45,6 +45,8 @@ function notify(message, success = false) {
 function selected() { return state?.regions.find(r => r.id === selectedId); }
 function setBusy(value) { busy = value; updateControls(); }
 function updateControls() {
+  renderVisionReport();
+  for(const id of ['visionAssist','visionRecover','visionContext'])if($(id))$(id).disabled=busy;
   updateLayoutControls();
   const hasRegions = !!state?.regions.length;
   $('analyzeButton').disabled = !state || busy;
@@ -410,6 +412,18 @@ document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>guard(async()=
 document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{if(busy)return;selectTool(b.dataset.tool);canvas.focus({preventScroll:true});});
 $('brushSize').oninput=()=>{$('brushLabel').textContent=`${$('brushSize').value}px`;};
 $('zoomIn').onclick=()=>{zoom=Math.min(4,scale()*1.25);draw();};$('zoomOut').onclick=()=>{zoom=Math.max(.1,scale()/1.25);draw();};$('zoomFit').onclick=()=>{zoom=null;draw();};window.addEventListener('resize',draw);
+function visionOptions(){return {vision_assist:!!$('visionAssist')?.checked,vision_recover:$('visionRecover')?.checked!==false,vision_context:Number($('visionContext')?.value)||4096};}
+function renderVisionReport(){
+  const node=$('visionReport');if(!node)return;
+  const r=state?.vision_detection;if(!r){node.textContent='';return;}
+  const gib=value=>typeof value==='number'?(value/1073741824).toFixed(2)+' GiB':'측정 불가';
+  node.textContent=`Qwen: 검증 ${r.verified} · 제외 ${r.rejected} · 보완 ${r.recovered} · 불확실 ${r.uncertain} · ${r.status==='complete'?'완료':'일부 실패'} | 모델 할당 ${gib(r.memory?.model_vram_bytes)} / 시스템 GPU 메모리 최대 ${gib(r.memory?.peak_used_bytes)} (다른 앱 포함)`+(r.errors?.length?' | '+r.errors.join(' / '):'');
+}
+for(const id of ['visionAssist','visionRecover','visionContext'])if($(id)){
+  const saved=localStorage.getItem('manga.'+id);
+  if(saved!==null){if(id==='visionContext')$(id).value=saved;else $(id).checked=saved==='true';}
+  $(id).onchange=()=>localStorage.setItem('manga.'+id,id==='visionContext'?$(id).value:String($(id).checked));
+}
 async function startJob(action, extra={}) {
   if(busy||!state)return;
   await saveSelected();if(busy)return;notify('');setBusy(true);
@@ -423,7 +437,7 @@ async function startJob(action, extra={}) {
       separate_vertical_lines:$('separateVerticalLines').checked,
       default_text_style:quickTextStyle(),
       default_writing_mode:defaultWritingMode,
-      tile_size:Number($('analysisTileSize').value)||768,analysis_profile:$('analysisProfile').value||'original',ocr_engine:$('ocrEngine').value||'ppocr_v6_gpu',
+      ...visionOptions(),tile_size:Number($('analysisTileSize').value)||768,analysis_profile:$('analysisProfile').value||'original',ocr_engine:$('ocrEngine').value||'ppocr_v6_gpu',
       only_missing:!$('retranslateExisting').checked,...extra}});
     activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
   }catch(e){setBusy(false);throw e;}
@@ -534,7 +548,7 @@ async function startBatch(){
       separate_vertical_lines:$('separateVerticalLines').checked,
       default_text_style:quickTextStyle(),
       default_writing_mode:defaultWritingMode,
-      tile_size:Number($('analysisTileSize').value)||768,analysis_profile:$('analysisProfile').value||'original',ocr_engine:$('ocrEngine').value||'ppocr_v6_gpu',
+      ...visionOptions(),tile_size:Number($('analysisTileSize').value)||768,analysis_profile:$('analysisProfile').value||'original',ocr_engine:$('ocrEngine').value||'ppocr_v6_gpu',
       only_missing:!$('retranslateExisting').checked}});
     activeJob=job.id;localStorage.setItem('manga.job',job.id);await pollJob(job.id);
   }catch(error){setBusy(false);throw error;}
@@ -598,7 +612,7 @@ async function refreshFonts(preferred){
 async function initialize(){
   initializeQuickColors();
   $('analysisTileSize').value=['512','768','1024','1280'].includes(localStorage.getItem('manga.tileSize'))?localStorage.getItem('manga.tileSize'):'768';
-  $('ocrEngine').value=['ppocr_v6_gpu','ppocr_v6','manga_ocr'].includes(localStorage.getItem('manga.ocrEngine'))?localStorage.getItem('manga.ocrEngine'):'ppocr_v6_gpu';
+  $('ocrEngine').value=['ppocr_v6_gpu','ppocr_v6','manga_ocr','hayai'].includes(localStorage.getItem('manga.ocrEngine'))?localStorage.getItem('manga.ocrEngine'):'ppocr_v6_gpu';
   $('analysisProfile').value=['original','jpg_light','jpg_small'].includes(localStorage.getItem('manga.analysisProfile'))?localStorage.getItem('manga.analysisProfile'):'original';
   const savedJob=localStorage.getItem('manga.job');if(savedJob)setBusy(true);
   try{

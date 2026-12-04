@@ -47,14 +47,33 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
             storage.save(state)
     if request.action == 'analyze' or (full and not state['regions'] and not state.get('analysis_complete')):
         progress('말풍선 모델 준비 중', .03)
-        detected = models.detect(storage.original(state), request.confidence, request.size, request.detailed, progress,
+        assisted = getattr(request, 'vision_assist', False)
+        detector_progress = (lambda message, percent: progress(message, percent*.5)) if assisted else progress
+        detected = models.detect(storage.original(state), request.confidence, request.size, request.detailed, detector_progress,
                                  negative_text=getattr(request, 'negative_text', True),
                                  separate_vertical_lines=getattr(request, 'separate_vertical_lines', False),
                                  tile_size=getattr(request, 'tile_size', 768), analysis_profile=getattr(request, 'analysis_profile', 'original'))
+        vision_report = None
+        if assisted:
+            from . import vision_assist
+            # The detector and vision model never need to be resident together.
+            with models.MODEL_LOCK:
+                models.unload()
+                # Release this job's selected translator before the vision phase;
+                # never enumerate and unload unrelated Ollama models.
+                if request.model.strip():
+                    release_error = vision_assist.unload(request.model)
+                    if release_error:
+                        raise RuntimeError('번역 모델을 해제하지 못했습니다. '+release_error)
+                detected, vision_report = vision_assist.assist(storage.original(state), detected,
+                    recover=getattr(request, 'vision_recover', True), context=getattr(request, 'vision_context', 4096),
+                    progress=lambda message, percent: progress(message, .2+.2*percent), cancel_token=cancel_token,
+                    separate_vertical_lines=getattr(request, 'separate_vertical_lines', False))
         if cancel_token:
             cancel_token.check()
         # Re-analysis can also be undone with Ctrl+Z.
         storage.snapshot_edit(state, label='말풍선 분석')
+        state['vision_detection'] = vision_report
         default_style = getattr(request, 'default_text_style', None)
         storage.replace_detected(state, detected, default_style.model_dump() if default_style is not None else None)
         state['analysis_complete'] = True
@@ -98,6 +117,8 @@ def process_page(session_id, request, progress, previous_context='', cancel_toke
         targets = [r for r in regions if not full or not r['source'].strip()]
         if targets:
             storage.snapshot_edit(state, label='일본어 OCR')
+            if getattr(request, 'ocr_engine', 'manga_ocr') == 'hayai':
+                models.unload()
         for index, region in enumerate(targets):
             progress(f'일본어 OCR {index+1}/{len(targets)}', .42 + (.2 if full else .52)*index/max(len(targets), 1))
             engine = getattr(request, 'ocr_engine', 'manga_ocr')

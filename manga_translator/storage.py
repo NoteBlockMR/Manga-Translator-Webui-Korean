@@ -83,7 +83,7 @@ def output_path(state):
     return path / 'translated.png'
 
 
-def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, detection_source='model', ink_mode='auto', text_bbox=None, text_direction='', text_color_hint=None, color_text_lines=None, ink_override=None):
+def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, detection_source='model', ink_mode='auto', text_bbox=None, text_direction='', text_color_hint=None, color_text_lines=None, ink_override=None, vision_evidence=None):
     image = original(state)
     x1, y1, x2, y2 = bbox
     crop = np.asarray(image)[y1:y2, x1:x2]
@@ -96,6 +96,10 @@ def add_region(state, bbox, bubble, confidence=1., refined=False, manual=False, 
               'writing_mode': state.get('default_writing_mode', 'auto'), 'speaker': '', 'effect_note': '', 'text_bbox': text_bbox, 'text_direction': text_direction}
     region.update(inpaint_method='auto', erase_only=False, ink_mode=ink_mode,
                   text_color_hint=text_color_hint, color_text_lines=color_text_lines)
+    if vision_evidence:
+        region['vision_evidence'] = vision_evidence
+        if vision_evidence.get('recovered') and vision_evidence.get('kind') == 'effect':
+            region['text_kind'] = 'effect'
     Image.fromarray(bubble).save(mask_path(state, region))
     ink = automatic_ink(crop, bubble, region) if ink_override is None else ink_override.copy()
     ink = limit_text_ink(ink, region)
@@ -307,6 +311,10 @@ def ocr_crop(state, region):
 
 
 def ocr_crop_groups(state, region, engine='manga_ocr'):
+    if engine == 'hayai':
+        # Hayai reads a whole crop, including vertical columns, in one pass.
+        crop = ocr_crop(state, region)
+        return [[crop]] if crop is not None else []
     # V6 accepts variable-width line inputs; keep useful context instead of
     # applying MangaOCR's square-input, six-character splits to both models.
     line_aspect = 40 if engine in ('ppocr_v6', 'ppocr_v6_gpu') else 7

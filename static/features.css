@@ -1,3 +1,9 @@
+.support-banner{display:flex;align-items:center;gap:16px;padding:10px 20px;background:#eef0ff;border-bottom:1px solid #c7cef6;color:#273365;flex-shrink:0;font-size:13px;line-height:1.6}
+.support-banner[hidden]{display:none}
+.support-banner p{margin:0;flex:1}
+.support-banner a{color:#4640bd;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.support-banner button{flex-shrink:0;min-width:34px;min-height:34px;padding:5px;background:white;color:#273365;border:1px solid #b9c0df;border-radius:7px;cursor:pointer}
+.support-banner button:focus-visible,.support-banner a:focus-visible{outline:3px solid #645de2;outline-offset:3px}
 .folder-button{background:#edf0ff;border-color:#c7cef6;color:#4c58ba}
 #cancelJobButton{display:block;margin:9px 0 4px auto;padding:7px 13px;background:#fff7f7;color:#a15b65;border-color:#eacfd4;font-size:.75rem}
 .retranslate{font-size:.75rem;display:flex;gap:7px;align-items:center;margin:12px 0 5px;color:#6b758b}

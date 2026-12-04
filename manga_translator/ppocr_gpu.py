@@ -28,13 +28,13 @@ def fuse_inference_batchnorm(model):
 
 
 class Recognizer:
-    def __init__(self):
+    def __init__(self, worker_script='ocr_gpu_worker.py'):
         python = config.ROOT/'.venv-ocr'/('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
         if not python.is_file():
             raise RuntimeError('GPU OCR 환경이 없습니다. setup-ocr.bat을 실행하거나 PP-OCRv6 CPU를 선택하세요.')
         env = dict(os.environ, PYTHONUTF8='1', HF_HUB_DISABLE_PROGRESS_BARS='1', TOKENIZERS_PARALLELISM='false')
         self.log = (config.DATA/'ocr_gpu.log').open('a', encoding='utf-8')
-        self.process = subprocess.Popen([str(python), '-X', 'utf8', '-u', str(config.ROOT/'scripts/ocr_gpu_worker.py')],
+        self.process = subprocess.Popen([str(python), '-X', 'utf8', '-u', str(config.ROOT/'scripts'/worker_script)],
             cwd=config.ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
             encoding='utf-8', creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
         self.responses = queue.Queue()

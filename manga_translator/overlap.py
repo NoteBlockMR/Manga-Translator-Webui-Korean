@@ -53,6 +53,9 @@ def combined(regions, masks):
             'text_direction': direction, 'detection_source': 'combined_text', 'refined': all(region.get('refined', False) for region in regions),
             'confidence': max(region.get('confidence', 0.) for region in regions),
             'ink_mode': regions[0].get('ink_mode', 'auto')}
+    evidence = [r['vision_evidence'] for r in regions if r.get('vision_evidence')]
+    if evidence:
+        result['vision_evidence'] = next((e for e in evidence if e.get('recovered')), evidence[0])
     hinted = next((region for region in regions if region.get('text_color_hint')), None)
     if hinted is not None:
         result['text_color_hint'] = hinted['text_color_hint']
@@ -79,7 +82,7 @@ def combined(regions, masks):
 def merge_detections(regions, rgb):
     from .storage import automatic_ink, limit_text_ink
     candidates = list(regions)
-    masks = [limit_text_ink(automatic_ink(rgb[y:b, x:r], region['bubble'], region), region)
+    masks = [region['ink_override'] if region.get('ink_override') is not None else limit_text_ink(automatic_ink(rgb[y:b, x:r], region['bubble'], region), region)
              for region in candidates for x, y, r, b in [region['bbox']]]
     removed, merged = set(), []
     for indices in groups(candidates, masks):
