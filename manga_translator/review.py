@@ -31,7 +31,7 @@ def issues(state, region, ink_digest='', ink_pixels=None):
     if not source:
         add('missing_source', '일본어 원문이 없습니다.')
     if region.get('vision_evidence', {}).get('verdict') == 'uncertain':
-        add('uncertain_detection', 'Qwen이 글자 여부를 확정하지 못했습니다. 그림 오감지인지 확인하세요.')
+        add('uncertain_detection', '글자 검증 모델이 확정하지 못했습니다. 그림 오감지인지 확인하세요.')
     if ink_pixels is not None and ink_pixels < 8 and not region.get('manual'):
         add('empty_detection', '자동 감지 영역에 글자 픽셀이 거의 없습니다. 제외하거나 다시 분석하세요.')
     if source and not text:

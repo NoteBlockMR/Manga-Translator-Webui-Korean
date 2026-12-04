@@ -69,8 +69,9 @@ class WindowsGpuCounters:
 
 
 class MemoryTrace:
-    def __init__(self, model):
+    def __init__(self, model, track_ollama=True):
         self.model = model
+        self.track_ollama = track_ollama
         self.stop_event = threading.Event()
         self.thread = None
         self.torch = None
@@ -113,6 +114,8 @@ class MemoryTrace:
             return None
 
     def model_sample(self, client):
+        if not self.track_ollama:
+            return
         try:
             response = client.get(f'{OLLAMA_URL}/api/ps')
             response.raise_for_status()

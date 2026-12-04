@@ -28,7 +28,9 @@ def fuse_inference_batchnorm(model):
 
 
 class Recognizer:
-    def __init__(self, worker_script='ocr_gpu_worker.py'):
+    def __init__(self, worker_script='ocr_gpu_worker.py', task='ocr'):
+        self.task = task
+        self.ready = worker_script != 'paddle_vl_worker.py'
         python = config.ROOT/'.venv-ocr'/('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
         if not python.is_file():
             raise RuntimeError('GPU OCR 환경이 없습니다. setup-ocr.bat을 실행하거나 PP-OCRv6 CPU를 선택하세요.')
@@ -52,8 +54,28 @@ class Recognizer:
     def __call__(self, image, cancel_token=None):
         stream = io.BytesIO()
         image.convert('RGB').save(stream, format='PNG')
-        payload = {'image': base64.b64encode(stream.getvalue()).decode('ascii')}
+        payload = {'image': base64.b64encode(stream.getvalue()).decode('ascii'), 'task': self.task}
         try:
+            # A large PNG can fill the Windows stdin pipe while model loading
+            # is still in progress. Wait for readiness before writing it.
+            if not self.ready:
+                deadline = time.monotonic()+300
+                while not self.ready:
+                    if cancel_token:
+                        cancel_token.check()
+                    if time.monotonic() > deadline:
+                        raise RuntimeError('PaddleOCR-VL 모델 준비 시간이 초과되었습니다. OCR 로그를 확인하세요.')
+                    try:
+                        line = self.responses.get(timeout=.2)
+                    except queue.Empty:
+                        continue
+                    if line is None:
+                        raise RuntimeError('PaddleOCR-VL 준비 중 프로세스가 종료되었습니다.')
+                    status = json.loads(line)
+                    if status.get('ready') is not True:
+                        raise RuntimeError(status.get('error', 'PaddleOCR-VL 준비 응답이 올바르지 않습니다.'))
+                    self.ready = True
+                    self.runtime = status.get('runtime', {})
             self.process.stdin.write(json.dumps(payload)+'\n')
             self.process.stdin.flush()
             deadline = time.monotonic()+300
@@ -85,7 +107,11 @@ class Recognizer:
                 process.stdin.close()
                 process.wait(timeout=3)
             except (OSError, subprocess.TimeoutExpired):
-                process.kill()
+                if os.name == 'nt':
+                    subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+                else:
+                    process.kill()
                 process.wait()
         if not self.log.closed:
             self.log.close()

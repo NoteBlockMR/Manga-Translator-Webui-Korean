@@ -7,7 +7,7 @@ from scripts.overlap_fixture import fixture_font
 
 
 class Memory:
-    def __init__(self, *args):pass
+    def __init__(self, *args, **kwargs):pass
     def __enter__(self):return self
     def __exit__(self,*args):pass
     def after_release(self):return {'peak_used_bytes':123}
@@ -15,13 +15,16 @@ class Memory:
 
 @pytest.fixture
 def isolated(monkeypatch):
+    from types import SimpleNamespace
+    from manga_translator import paddle_vl
     released=[]
     monkeypatch.setattr(v,'MemoryTrace',Memory)
-    monkeypatch.setattr(v,'ensure_model',lambda model: {})
-    monkeypatch.setattr(v,'unload',lambda model:released.append(model))
+    backend=SimpleNamespace(model=v.DEFAULT_MODEL,verify=lambda *args:v.Verdict(verdict='uncertain',text=''),
+        discover=lambda *args:v.Discoveries(status='ok',regions=[]),close=lambda:released.append(v.DEFAULT_MODEL))
+    monkeypatch.setattr(paddle_vl,'SpottingBackend',lambda:backend)
     image=Image.new('RGB',(160,100),'white')
     region=dict(bbox=[0,0,160,100],bubble=np.full((100,160),255,np.uint8))
-    return image,region,released
+    return image,region,released,backend
 
 
 def test_coordinates_and_full_window_coverage():
@@ -34,10 +37,10 @@ def test_coordinates_and_full_window_coverage():
 
 
 def test_only_two_explicit_negatives_remove_candidate(isolated,monkeypatch):
-    image,region,released=isolated
+    image,region,released,backend=isolated
     for answers,expected in [(['no_text','no_text'],0),(['no_text','uncertain'],1),(['text'],1)]:
         iterator=iter(answers)
-        monkeypatch.setattr(v,'verify',lambda *args:v.Verdict(verdict=next(iterator),text=''))
+        monkeypatch.setattr(backend,'verify',lambda *args:v.Verdict(verdict=next(iterator),text=''))
         result,report=v.assist(image,[region],recover=False)
         assert len(result)==expected
         assert report['rejected']==1-expected
@@ -45,9 +48,9 @@ def test_only_two_explicit_negatives_remove_candidate(isolated,monkeypatch):
 
 
 def test_network_error_keeps_original_and_marks_review(isolated,monkeypatch):
-    image,region,released=isolated
+    image,region,released,backend=isolated
     def fail(*args):raise RuntimeError('offline')
-    monkeypatch.setattr(v,'verify',fail)
+    monkeypatch.setattr(backend,'verify',fail)
     result,report=v.assist(image,[region],recover=False)
     assert result[0]['bbox']==region['bbox']
     assert result[0]['vision_evidence']['verdict']=='uncertain'
@@ -66,12 +69,31 @@ def test_new_ink_inside_existing_box_is_preserved_in_union():
     assert merged[0]['vision_evidence']['recovered']
 
 
+def test_validation_excludes_nearby_real_text_outside_selected_mask():
+    image=Image.new('RGB',(200,130),'white')
+    ImageDraw.Draw(image).text((15,15),'明日の朝',font=fixture_font(24),fill='black')
+    selected=np.zeros((130,200),np.uint8);selected[90:110,150:180]=255
+    region=dict(bbox=[0,0,200,130],bubble=np.full_like(selected,255),ink_override=selected)
+    crop=v.verification_crop(image,region)
+    assert np.all(np.array(crop)==255)  # Real writing is outside the actual selection.
+
+
+def test_recovery_keeps_known_colored_glyphs_and_ignores_padding_only_overlap():
+    image=Image.new('RGB',(240,90),'#90b9d1')
+    ImageDraw.Draw(image).text((15,15),'明日の朝',font=fixture_font(24),fill='#df3c7b',stroke_width=2,stroke_fill='black')
+    known=dict(bbox=[0,0,170,75],text_bbox=[10,10,160,70],bubble=np.full((75,170),255,np.uint8),text_color_hint=[223,60,123])
+    proposal=v.TextBox(bbox=[42,100,630,700],text='明日の朝',direction='horizontal',kind='narration')
+    candidate=v.proposal_candidate(image,proposal,(0,0,240,90),[known])
+    assert candidate is not None and candidate['text_color_hint']==known['text_color_hint']
+    assert v.covered_ink(image,candidate,[known])
+
+
 def test_recovery_requires_pixels_and_independent_confirmation(isolated,monkeypatch):
-    image,_,released=isolated
+    image,_,released,backend=isolated
     ImageDraw.Draw(image).text((15,20),'明日の朝',font=fixture_font(24),fill='black')
     proposal=v.TextBox(bbox=[80,150,700,700],text='明日の朝',direction='horizontal',kind='narration')
-    monkeypatch.setattr(v,'ask',lambda *args:v.Discoveries(status='ok',regions=[proposal,proposal]))
-    monkeypatch.setattr(v,'verify',lambda *args:v.Verdict(verdict='text',text='明日の朝'))
+    monkeypatch.setattr(backend,'discover',lambda *args:v.Discoveries(status='ok',regions=[proposal,proposal]))
+    monkeypatch.setattr(backend,'verify',lambda *args:v.Verdict(verdict='text',text='明日の朝'))
     result,report=v.assist(image,[])
     assert len(result)==1 and report['recovered']==1 and released
     assert np.count_nonzero(result[0]['ink_override'])>20
@@ -87,7 +109,7 @@ def test_hayai_tokenizer_proxy_tracks_tokens_without_unwrapping():
 
 
 def test_cancellation_releases_only_the_assistance_model(isolated,monkeypatch):
-    image,region,released=isolated
+    image,region,released,backend=isolated
     class Cancelled(Exception):pass
     class Token:
         def check(self):raise Cancelled()

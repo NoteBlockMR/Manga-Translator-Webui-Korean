@@ -25,6 +25,7 @@ _ocr = None
 _ppocr = None
 _ppocr_gpu = None
 _hayai = None
+_paddle_vl = None
 _text_detector = None
 
 
@@ -156,14 +157,31 @@ def _mask_iou(a, b):
 
 
 def ocr(image, engine='manga_ocr', cancel_token=None):
-    global _ocr, _ppocr, _ppocr_gpu, _hayai
-    if engine not in ('manga_ocr', 'ppocr_v6', 'ppocr_v6_gpu', 'hayai'):
+    global _ocr, _ppocr, _ppocr_gpu, _hayai, _paddle_vl
+    if engine not in ('manga_ocr', 'ppocr_v6', 'ppocr_v6_gpu', 'hayai', 'paddle_vl'):
         raise ValueError('지원하지 않는 OCR 모델입니다.')
     with MODEL_LOCK:
         inpainting.unload()
         if engine != 'hayai' and _hayai is not None:
             _hayai.close()
             _hayai = None
+        if engine != 'paddle_vl' and _paddle_vl is not None:
+            _paddle_vl.close()
+            _paddle_vl = None
+        if engine == 'paddle_vl':
+            if _ppocr_gpu is not None:
+                _ppocr_gpu.close()
+                _ppocr_gpu = None
+            from .ppocr_gpu import Recognizer
+            if _paddle_vl is None:
+                _paddle_vl = Recognizer('paddle_vl_worker.py')
+            try:
+                text = _paddle_vl(image, cancel_token)
+            except BaseException:
+                _paddle_vl.close()
+                _paddle_vl = None
+                raise
+            return normalize_japanese_ocr(text.strip())
         if engine == 'hayai':
             if _ppocr_gpu is not None:
                 _ppocr_gpu.close()
@@ -215,7 +233,7 @@ def ocr(image, engine='manga_ocr', cancel_token=None):
 
 
 def read_ocr_groups(groups, engine='manga_ocr', analysis_profile='original', cancel_token=None):
-    if engine not in ('manga_ocr', 'ppocr_v6', 'ppocr_v6_gpu', 'hayai'):
+    if engine not in ('manga_ocr', 'ppocr_v6', 'ppocr_v6_gpu', 'hayai', 'paddle_vl'):
         raise ValueError('지원하지 않는 OCR 모델입니다.')
     rows = []
     for group in groups:
@@ -223,8 +241,10 @@ def read_ocr_groups(groups, engine='manga_ocr', analysis_profile='original', can
         for crop in group:
             if cancel_token:
                 cancel_token.check()
-            prepared = optimized_copy(crop, analysis_profile)
-            if engine in ('ppocr_v6_gpu', 'hayai'):
+            # VL performs its own bounded resizing. Lossy JPEG copies can erase
+            # the faint strokes that the new OCR path intentionally preserves.
+            prepared = crop if engine == 'paddle_vl' else optimized_copy(crop, analysis_profile)
+            if engine in ('ppocr_v6_gpu', 'hayai', 'paddle_vl'):
                 parts.append(ocr(prepared, engine=engine, cancel_token=cancel_token))
             else:
                 parts.append(ocr(prepared) if engine == 'manga_ocr' else ocr(prepared, engine=engine))
@@ -234,11 +254,14 @@ def read_ocr_groups(groups, engine='manga_ocr', analysis_profile='original', can
 
 def unload():
     """Release image models before Ollama loads a larger translation model."""
-    global _detector, _ocr, _text_detector, _ppocr, _ppocr_gpu, _hayai
+    global _detector, _ocr, _text_detector, _ppocr, _ppocr_gpu, _hayai, _paddle_vl
     with MODEL_LOCK:
         inpainting.unload()
         _detector = _ocr = _text_detector = None
         _ppocr = None
+        if _paddle_vl is not None:
+            _paddle_vl.close()
+            _paddle_vl = None
         if _hayai is not None:
             _hayai.close()
             _hayai = None

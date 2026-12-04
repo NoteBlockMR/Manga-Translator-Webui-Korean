@@ -310,9 +310,35 @@ def ocr_crop(state, region):
                                       min(crop.shape[0], int(ys.max())+padding+1)))
 
 
+def vl_ocr_crop(state, region):
+    """Preserve original low-contrast strokes for the vision-language reader."""
+    from .geometry import safe_mask
+    rgb = np.array(original(state).crop(region['bbox']))
+    allowed = safe_mask(mask(state, region), region.get('margin', 3)) > 0
+    if region.get('ink_manual'):
+        allowed &= mask(state, region, 'ink') > 0
+    if region.get('text_bbox'):
+        x,y,_,_ = region['bbox'];tx,ty,tr,tb = region['text_bbox']
+        bounds = np.zeros_like(allowed)
+        bounds[max(0,ty-y-5):min(rgb.shape[0],tb-y+5),max(0,tx-x-5):min(rgb.shape[1],tr-x+5)] = True
+        allowed &= bounds
+    if not np.any(allowed):
+        return None
+    ink = mask(state, region, 'ink') > 0
+    background = rgb[allowed & ~ink]
+    fill = np.median(background, axis=0).astype(np.uint8) if len(background) else np.median(rgb[allowed],axis=0).astype(np.uint8)
+    rgb[~allowed] = fill
+    yy,xx = np.nonzero(allowed)
+    return Image.fromarray(rgb).crop((max(0,int(xx.min())-5),max(0,int(yy.min())-5),
+                                     min(rgb.shape[1],int(xx.max())+6),min(rgb.shape[0],int(yy.max())+6)))
+
+
 def ocr_crop_groups(state, region, engine='manga_ocr'):
+    if engine == 'paddle_vl':
+        crop = vl_ocr_crop(state, region)
+        return [[crop]] if crop is not None else []
     if engine == 'hayai':
-        # Hayai reads a whole crop, including vertical columns, in one pass.
+        # These models read whole crops, including vertical columns, in one pass.
         crop = ocr_crop(state, region)
         return [[crop]] if crop is not None else []
     # V6 accepts variable-width line inputs; keep useful context instead of
