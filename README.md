@@ -1,5 +1,9 @@
 # 만화 번역툴 · Manga Translator WebUI
 
+> **고맙다면 이 링크의 광고라도 1번씩 봐주세요 이 광고가 저에겐 큰돈입니다**
+>
+> **[광고 링크: lk0.kr](https://lk0.kr/)**
+
 Windows와 AMD Radeon에서 실행하는 **일본어 → 한국어 로컬 만화 번역기**입니다.
 말풍선 픽셀 마스크를 감지하고, PP-OCRv6 또는 MangaOCR로 원문을 읽은 뒤 Ollama로 번역해 원본에 조판합니다.
 
